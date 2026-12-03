@@ -49,6 +49,8 @@ export type MigrateMeteoraDammV2Params = {
   payer: Keypair;
   virtualPool: PublicKey;
   dammConfig: PublicKey;
+  // Passed before the DAMM v2 config, e.g. the event authority and the program
+  leadingRemainingAccounts?: AccountMeta[];
 };
 
 export async function migrateToDammV2(
@@ -101,6 +103,7 @@ export async function migrateToDammV2(
     configState.quoteTokenFlag == 0 ? TOKEN_PROGRAM_ID : TOKEN_2022_PROGRAM_ID;
 
   const remainingAccounts: AccountMeta[] = [
+    ...(params.leadingRemainingAccounts ?? []),
     {
       isSigner: false,
       isWritable: false,

@@ -5,8 +5,8 @@ use crate::{
     const_pda,
     event::EvtClaimProtocolFee2,
     remaining_accounts::{
-        parse_transfer_hook_accounts, AccountsType, ParsedRemainingAccounts,
-        TransferHookAccountsInfo,
+        parse_transfer_hook_accounts, strip_leading_event_cpi_accounts, AccountsType,
+        ParsedRemainingAccounts, TransferHookAccountsInfo,
     },
     state::{PoolConfig, PoolState},
     token::transfer_token_from_pool_authority,
@@ -121,7 +121,8 @@ pub fn handle_claim_protocol_fee2<'info>(
 
     let parsed_transfer_hook_accounts = match transfer_hook_accounts_info {
         Some(transfer_hook_accounts_info) => {
-            let mut remaining_accounts = ctx.remaining_accounts;
+            let (_, mut remaining_accounts) =
+                strip_leading_event_cpi_accounts(ctx.remaining_accounts)?;
             let parsed_transfer_hook_accounts = parse_transfer_hook_accounts(
                 &mut remaining_accounts,
                 &transfer_hook_accounts_info.slices,

@@ -113,6 +113,13 @@ pub struct MigrateMeteoraDammCtx<'info> {
     pub associated_token_program: UncheckedAccount<'info>,
     /// System program.
     pub system_program: Program<'info, System>,
+
+    /// CHECK: event_authority, checked for the circuit breaker when passed
+    #[account(address = crate::EVENT_AUTHORITY_AND_BUMP.0)]
+    pub event_authority: Option<UncheckedAccount<'info>>,
+    /// CHECK: program
+    #[account(address = crate::ID)]
+    pub program: Option<UncheckedAccount<'info>>,
 }
 
 impl<'info> MigrateMeteoraDammCtx<'info> {

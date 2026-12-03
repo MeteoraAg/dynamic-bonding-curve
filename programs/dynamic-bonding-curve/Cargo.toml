@@ -26,7 +26,7 @@ anchor-debug = []
 workspace = true
 
 [dependencies]
-anchor-lang = { workspace = true, features = ["event-cpi"] }
+anchor-lang = { workspace = true, features = ["event-cpi", "allow-missing-optionals"] }
 anchor-spl = { workspace = true, features = [] }
 const-crypto = { workspace = true }
 bytemuck = { workspace = true, features = ["min_const_generics"] }

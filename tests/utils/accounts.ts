@@ -41,6 +41,13 @@ export function deriveMetadataAccount(mint: PublicKey): PublicKey {
   )[0];
 }
 
+export function deriveEventAuthority(): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [Buffer.from("__event_authority")],
+    DYNAMIC_BONDING_CURVE_PROGRAM_ID
+  )[0];
+}
+
 export function derivePoolAuthority(): PublicKey {
   return PublicKey.findProgramAddressSync(
     [Buffer.from("pool_authority")],

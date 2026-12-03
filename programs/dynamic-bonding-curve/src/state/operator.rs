@@ -25,6 +25,7 @@ pub enum OperatorPermission {
     CreateTokenBadge, // 2
     CloseTokenBadge,  // 3
     RevokeTransferHook, // 4
+    CircuitBreaker,   // 5
 }
 
 #[account(zero_copy)]
