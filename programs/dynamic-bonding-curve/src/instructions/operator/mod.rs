@@ -11,3 +11,7 @@ pub mod ix_close_token_badge;
 pub use ix_close_token_badge::*;
 pub mod ix_revoke_transfer_hook;
 pub use ix_revoke_transfer_hook::*;
+pub mod ix_initialize_circuit_breaker;
+pub use ix_initialize_circuit_breaker::*;
+pub mod ix_close_circuit_breaker;
+pub use ix_close_circuit_breaker::*;

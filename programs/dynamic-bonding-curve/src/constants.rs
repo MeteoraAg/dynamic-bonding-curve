@@ -131,6 +131,7 @@ pub mod seeds {
     pub const VIRTUAL_POOL_METADATA_PREFIX: &[u8] = b"virtual_pool_metadata";
     pub const BASE_LOCKER_PREFIX: &[u8] = b"base_locker";
     pub const OPERATOR_PREFIX: &[u8] = b"operator";
+    pub const EVENT_AUTHORITY: &[u8] = b"__event_authority";
 }
 
 pub mod protocol_fee_program {

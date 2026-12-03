@@ -65,6 +65,13 @@ pub struct CreateLockerCtx<'info> {
 
     /// System program.
     pub system_program: Program<'info, System>,
+
+    /// CHECK: event_authority, checked for the circuit breaker when passed
+    #[account(address = crate::EVENT_AUTHORITY_AND_BUMP.0)]
+    pub event_authority: Option<UncheckedAccount<'info>>,
+    /// CHECK: program
+    #[account(address = crate::ID)]
+    pub program: Option<UncheckedAccount<'info>>,
 }
 
 pub fn handle_create_locker<'info>(ctx: Context<'info, CreateLockerCtx<'info>>) -> Result<()> {

@@ -74,3 +74,26 @@ pub fn parse_transfer_hook_accounts<'a, 'info>(
 
     Ok(parsed_transfer_hook_accounts)
 }
+
+/// Splits off the event authority and the program when the client passes them as the first two
+/// remaining accounts, in that order, the position that `#[event_cpi]` gives them. Returns `None`
+/// and the unchanged accounts when the first remaining account isn't the event authority, e.g. for
+/// a client built before the circuit breaker. Fails with `ConstraintAddress` when the event
+/// authority is first and the second account is missing or isn't the program
+pub fn strip_leading_event_cpi_accounts<'a, 'info>(
+    remaining_accounts: &'a [AccountInfo<'info>],
+) -> Result<(Option<&'a AccountInfo<'info>>, &'a [AccountInfo<'info>])> {
+    match remaining_accounts {
+        [event_authority, rest @ ..]
+            if event_authority.key.eq(&crate::EVENT_AUTHORITY_AND_BUMP.0) =>
+        {
+            match rest {
+                [program, rest @ ..] if program.key.eq(&crate::ID) => {
+                    Ok((Some(event_authority), rest))
+                }
+                _ => err!(ErrorCode::ConstraintAddress),
+            }
+        }
+        _ => Ok((None, remaining_accounts)),
+    }
+}
