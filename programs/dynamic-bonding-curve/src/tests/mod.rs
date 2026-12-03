@@ -51,3 +51,6 @@ mod test_activation_handler;
 
 #[cfg(test)]
 mod test_optional_transfer_hook_accounts_info;
+
+#[cfg(test)]
+mod test_circuit_breaker;

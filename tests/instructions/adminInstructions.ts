@@ -1,5 +1,5 @@
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
-import { Keypair, PublicKey } from "@solana/web3.js";
+import { AccountMeta, Keypair, PublicKey, Transaction } from "@solana/web3.js";
 import { LiteSVM } from "../utils/litesvmCompat";
 import {
   getConfig,
@@ -22,6 +22,7 @@ export enum OperatorPermission {
   CreateTokenBadge,
   CloseTokenBadge,
   RevokeTransferHook,
+  CircuitBreaker,
 }
 
 export function encodePermissions(permissions: OperatorPermission[]): BN {
@@ -206,12 +207,21 @@ export type ClaimProtocolFee2Params = {
   maxAmount?: BN;
 };
 
-export async function claimProtocolFee2(
+export type BuildClaimProtocolFee2Params = Omit<
+  ClaimProtocolFee2Params,
+  "signerKP"
+> & {
+  signer: PublicKey;
+  // Passed before the transfer hook accounts, e.g. the event authority and the program
+  leadingRemainingAccounts?: AccountMeta[];
+};
+
+export async function buildClaimProtocolFee2Transaction(
   svm: LiteSVM,
   program: VirtualCurveProgram,
-  params: ClaimProtocolFee2Params
-) {
-  const { signerKP, pool, isTokenBase, receiverTokenAccount } = params;
+  params: BuildClaimProtocolFee2Params
+): Promise<Transaction> {
+  const { signer, pool, isTokenBase, receiverTokenAccount } = params;
   const poolState = getVirtualPool(svm, program, pool);
   const configState = getConfig(svm, program, poolState.config);
   const poolAuthority = derivePoolAuthority();
@@ -228,7 +238,7 @@ export async function claimProtocolFee2(
   const { info: transferHookAccountsInfo, accounts: transferHookAccounts } =
     await getRemainingAccountsForTransferHook(svm, program, pool);
 
-  const transaction = await program.methods
+  return program.methods
     .claimProtocolFee2(maxAmount, transferHookAccountsInfo)
     .accountsPartial({
       poolAuthority,
@@ -239,12 +249,27 @@ export async function claimProtocolFee2(
       quoteVault: poolState.quoteVault,
       baseMint: poolState.baseMint,
       quoteMint: configState.quoteMint,
-      signer: signerKP.publicKey,
+      signer,
       tokenBaseProgram,
       tokenQuoteProgram,
     })
-    .remainingAccounts(transferHookAccounts)
+    .remainingAccounts([
+      ...(params.leadingRemainingAccounts ?? []),
+      ...transferHookAccounts,
+    ])
     .transaction();
+}
+
+export async function claimProtocolFee2(
+  svm: LiteSVM,
+  program: VirtualCurveProgram,
+  params: ClaimProtocolFee2Params
+) {
+  const { signerKP, ...rest } = params;
+  const transaction = await buildClaimProtocolFee2Transaction(svm, program, {
+    ...rest,
+    signer: signerKP.publicKey,
+  });
 
   sendTransactionMaybeThrow(svm, transaction, [signerKP]);
 }

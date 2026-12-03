@@ -1,0 +1,54 @@
+use anchor_lang::prelude::*;
+
+use crate::{
+    bits::bitmask_max,
+    constants::seeds::EVENT_AUTHORITY,
+    event::EvtInitializeCircuitBreaker,
+    state::{ActionGroup, CircuitBreaker, Operator},
+    PoolError,
+};
+
+#[derive(Accounts)]
+pub struct InitializeCircuitBreakerCtx<'info> {
+    /// The circuit breaker is stored in the event authority
+    #[account(
+        init,
+        payer = payer,
+        seeds = [EVENT_AUTHORITY],
+        bump,
+        space = CircuitBreaker::DISCRIMINATOR.len() + CircuitBreaker::INIT_SPACE
+    )]
+    pub event_authority: AccountLoader<'info, CircuitBreaker>,
+
+    pub operator: AccountLoader<'info, Operator>,
+
+    pub signer: Signer<'info>,
+
+    #[account(mut)]
+    pub payer: Signer<'info>,
+
+    pub system_program: Program<'info, System>,
+}
+
+pub fn handle_initialize_circuit_breaker(
+    ctx: Context<InitializeCircuitBreakerCtx>,
+    disabled_actions: u64,
+) -> Result<()> {
+    require!(
+        disabled_actions > 0
+            && u128::from(disabled_actions) <= bitmask_max(ActionGroup::VARIANT_COUNT),
+        PoolError::InvalidInput
+    );
+
+    let mut circuit_breaker = ctx.accounts.event_authority.load_init()?;
+    circuit_breaker.disabled_actions = disabled_actions;
+
+    drop(circuit_breaker);
+
+    emit!(EvtInitializeCircuitBreaker {
+        signer: ctx.accounts.signer.key(),
+        disabled_actions,
+    });
+
+    Ok(())
+}

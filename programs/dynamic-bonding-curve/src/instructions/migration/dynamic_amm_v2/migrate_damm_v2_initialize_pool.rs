@@ -15,6 +15,7 @@ use crate::{
         self, get_migration_handler, CompoundingLiquidity, InitialPoolInformation, MigrationHandler,
     },
     params::fee_parameters::to_bps,
+    remaining_accounts::strip_leading_event_cpi_accounts,
     safe_math::{SafeCast, SafeMath},
     state::{
         LiquidityDistribution, LiquidityDistributionItem, MigrationFeeOption, MigrationOption,
@@ -645,6 +646,9 @@ fn validate_config_key(
 }
 
 pub fn handle_migrate_damm_v2<'info>(ctx: Context<'info, MigrateDammV2Ctx<'info>>) -> Result<()> {
+    // the DAMM v2 config sits in the remaining accounts after the event authority and the program
+    let (_, remaining_accounts) = strip_leading_event_cpi_accounts(ctx.remaining_accounts)?;
+
     // before migration, transfer fee is locked, so we can get it directly from config key
     let (is_legacy_config, base_transfer_fee) = {
         let config_loader = ConfigAccountLoader::try_from(&ctx.accounts.config)?;
@@ -663,19 +667,27 @@ pub fn handle_migrate_damm_v2<'info>(ctx: Context<'info, MigrateDammV2Ctx<'info>
             !has_quote_transfer_fee,
             PoolError::QuoteMintHasNonZeroTransferFee
         );
-        return process_migrate_damm_v2(ctx);
+        return process_migrate_damm_v2(ctx, remaining_accounts);
     }
 
     if base_transfer_fee.is_some()
         || has_transfer_fee_or_config_authority(&ctx.accounts.quote_mint.to_account_info())?
     {
-        process_migrate_damm_v2_with_transfer_fee(ctx, base_transfer_fee, quote_transfer_fee)
+        process_migrate_damm_v2_with_transfer_fee(
+            ctx,
+            remaining_accounts,
+            base_transfer_fee,
+            quote_transfer_fee,
+        )
     } else {
-        process_migrate_damm_v2(ctx)
+        process_migrate_damm_v2(ctx, remaining_accounts)
     }
 }
 
-fn process_migrate_damm_v2<'info>(ctx: Context<'info, MigrateDammV2Ctx<'info>>) -> Result<()> {
+fn process_migrate_damm_v2<'info>(
+    ctx: Context<'info, MigrateDammV2Ctx<'info>>,
+    remaining_accounts: &'info [AccountInfo<'info>],
+) -> Result<()> {
     let current_timestamp = Clock::get()?.unix_timestamp as u64;
 
     let config_loader = ConfigAccountLoader::try_from(&ctx.accounts.config)?;
@@ -688,7 +700,7 @@ fn process_migrate_damm_v2<'info>(ctx: Context<'info, MigrateDammV2Ctx<'info>>) 
     let mut virtual_pool = pool_loader.load_mut()?;
 
     ctx.accounts.validate(
-        ctx.remaining_accounts,
+        remaining_accounts,
         &config,
         &virtual_pool,
         migration_fee_option,
@@ -774,7 +786,7 @@ fn process_migrate_damm_v2<'info>(ctx: Context<'info, MigrateDammV2Ctx<'info>>) 
     // create pool
     msg!("create pool");
     ctx.accounts.create_pool(
-        ctx.remaining_accounts[0].clone(),
+        remaining_accounts[0].clone(),
         first_position_liquidity_distribution
             .get_total_liquidity()?
             .safe_add(dead_liquidity)?, // we add dead liquidity in first position liquidity
@@ -915,6 +927,7 @@ fn process_migrate_damm_v2<'info>(ctx: Context<'info, MigrateDammV2Ctx<'info>>) 
 
 fn process_migrate_damm_v2_with_transfer_fee<'info>(
     ctx: Context<'info, MigrateDammV2Ctx<'info>>,
+    remaining_accounts: &'info [AccountInfo<'info>],
     base_transfer_fee: Option<TransferFee>,
     quote_transfer_fee: Option<TransferFee>,
 ) -> Result<()> {
@@ -933,7 +946,7 @@ fn process_migrate_damm_v2_with_transfer_fee<'info>(
     let mut virtual_pool = pool_loader.load_mut()?;
 
     ctx.accounts.validate(
-        ctx.remaining_accounts,
+        remaining_accounts,
         &config,
         &virtual_pool,
         migration_fee_option,
@@ -1036,7 +1049,7 @@ fn process_migrate_damm_v2_with_transfer_fee<'info>(
     msg!("create pool");
     let total_position_liquidity = distributable_liquidity.safe_add(dead_liquidity)?;
     ctx.accounts.create_pool(
-        ctx.remaining_accounts[0].clone(),
+        remaining_accounts[0].clone(),
         total_position_liquidity, // the single deposit funds both positions plus dead liquidity
         pool_sqrt_price,
         const_pda::pool_authority::BUMP,

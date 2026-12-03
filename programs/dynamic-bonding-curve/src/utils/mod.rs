@@ -1,3 +1,4 @@
+pub mod account_loader;
 pub mod accounts;
 pub mod activation_handler;
 pub mod bits;

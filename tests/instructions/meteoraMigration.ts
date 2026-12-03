@@ -32,6 +32,8 @@ import {
   VAULT_PROGRAM_ID,
   VirtualCurveProgram,
 } from "../utils";
+import { sendV1TransactionMaybeThrow } from "../utils/v1Transaction";
+import { removeOptionalEventCpiAccounts } from "./circuitBreaker";
 
 export type CreateMeteoraMetadata = {
   payer: Keypair;
@@ -62,6 +64,10 @@ export type MigrateMeteoraParams = {
   payer: Keypair;
   virtualPool: PublicKey;
   dammConfig: PublicKey;
+  // Defaults to false, the account layout of a client built before the circuit breaker. With the
+  // optional event authority and program, the transaction is too large for a legacy transaction,
+  // so it is sent as a v1 transaction
+  eventCpiAccounts?: boolean;
 };
 
 export async function migrateToMeteoraDamm(
@@ -150,12 +156,23 @@ export async function migrateToMeteoraDamm(
       associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
     })
     .transaction();
-  transaction.add(
-    ComputeBudgetProgram.setComputeUnitLimit({
-      units: 400_000,
-    })
-  );
-  sendTransactionMaybeThrow(svm, transaction, [payer]);
+  const computeUnitLimit = 400_000;
+  if (params.eventCpiAccounts) {
+    await sendV1TransactionMaybeThrow(
+      svm,
+      transaction.instructions,
+      [payer],
+      computeUnitLimit
+    );
+  } else {
+    transaction.add(
+      ComputeBudgetProgram.setComputeUnitLimit({
+        units: computeUnitLimit,
+      })
+    );
+    removeOptionalEventCpiAccounts(transaction);
+    sendTransactionMaybeThrow(svm, transaction, [payer]);
+  }
 
   return dammPool;
 }
@@ -164,6 +181,9 @@ export type LockLPDammForCreatorParams = {
   payer: Keypair;
   virtualPool: PublicKey;
   dammConfig: PublicKey;
+  // false sends the account layout of a client built before the circuit breaker, without the
+  // optional event authority and program
+  eventCpiAccounts?: boolean;
 };
 
 export async function lockLpForCreatorDamm(
@@ -258,6 +278,9 @@ export async function lockLpForCreatorDamm(
     })
     .preInstructions(preInstructions)
     .transaction();
+  if (params.eventCpiAccounts === false) {
+    removeOptionalEventCpiAccounts(transaction);
+  }
 
   sendTransactionMaybeThrow(svm, transaction, [payer]);
 
@@ -363,6 +386,9 @@ export async function lockLpForPartnerDamm(
     })
     .preInstructions(preInstructions)
     .transaction();
+  if (params.eventCpiAccounts === false) {
+    removeOptionalEventCpiAccounts(transaction);
+  }
 
   sendTransactionMaybeThrow(svm, transaction, [payer]);
 
@@ -419,6 +445,9 @@ export async function partnerClaimLpDamm(
     })
     .preInstructions(preInstructions)
     .transaction();
+  if (params.eventCpiAccounts === false) {
+    removeOptionalEventCpiAccounts(transaction);
+  }
 
   sendTransactionMaybeThrow(svm, transaction, [payer]);
 }
@@ -473,6 +502,9 @@ export async function creatorClaimLpDamm(
     })
     .preInstructions(preInstructions)
     .transaction();
+  if (params.eventCpiAccounts === false) {
+    removeOptionalEventCpiAccounts(transaction);
+  }
 
   sendTransactionMaybeThrow(svm, transaction, [payer]);
 }

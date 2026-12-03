@@ -4,6 +4,7 @@ import {
   lamports as toLamports,
   type Address,
   type EncodedAccount,
+  type Transaction as KitTransaction,
 } from "@solana/kit";
 import {
   AccountInfo,
@@ -88,6 +89,30 @@ export class LiteSVM {
     tx: Transaction | VersionedTransaction
   ): TransactionMetadata | FailedTransactionMetadata {
     return this.inner.sendTransaction(toKitTransaction(tx));
+  }
+
+  // Sends a transaction that `@solana/web3.js` can't build, e.g. a v1 transaction
+  sendKitTransaction(
+    tx: KitTransaction
+  ): TransactionMetadata | FailedTransactionMetadata {
+    return this.inner.sendTransaction(tx);
+  }
+
+  // Sends a legacy transaction in which some signers haven't signed, e.g. a PDA that only another
+  // program can sign for through CPI
+  sendTransactionWithoutSigverify(
+    tx: Transaction
+  ): TransactionMetadata | FailedTransactionMetadata {
+    const wire = tx.serialize({
+      requireAllSignatures: false,
+      verifySignatures: false,
+    });
+    this.inner.withSigverify(false);
+    try {
+      return this.inner.sendTransaction(getTransactionDecoder().decode(wire));
+    } finally {
+      this.inner.withSigverify(true);
+    }
   }
 
   simulateTransaction(
