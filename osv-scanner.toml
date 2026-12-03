@@ -46,8 +46,12 @@ id = "GHSA-73rr-hh4g-fpgx"
 reason = "diff 3.5.0 (dev, pinned by ts-mocha 10 > ts-node 7): ts-node only calls `diffLines` in its REPL, the advisory is in `parsePatch`/`applyPatch`"
 
 [[IgnoredVulns]]
-id = "GHSA-3g3m-2fjr-6pw4"
-reason = "glob 13.0.7 (dev, pinned by mocha 12): the advisory needs a caller that cancels the walk with `signal`, mocha never passes one"
+id = "GHSA-qxr8-q827-836c"
+reason = "glob 13.0.7 (dev, fixed in 14.0.6, mocha 12 needs ^13): the advisory needs an attacker controlled `ignore` option, mocha never passes `ignore` to glob"
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+reason = "minimatch 10.2.6 (dev, fixed in 11.0.8, mocha 12 and glob 13 need ^10): the advisory is in `minimatch.escape`, which neither mocha nor glob calls"
 
 [[IgnoredVulns]]
 id = "GHSA-g3hv-75wg-m249"
