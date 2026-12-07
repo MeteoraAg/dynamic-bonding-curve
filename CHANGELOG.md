@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Enabled Anchor's `legacy_idl` option so the legacy on-chain IDL can be kept up to date.
 - Endpoint `close_operator_account` now accepts the whitelisted address of the operator account as `signer`, in addition to the admin.
 - Clients should pass the access-registry `TokenBadge` (PDA `["token_badge", token_mint]` under `regUFehW9oycnaV2auYyfqyYjKG1W1uLNT7rtUeemQr`) to `create_config`, `create_config_with_transfer_hook`, `create_config2`, `create_config2_with_transfer_hook`, `initialize_virtual_pool_with_spl_token`, `initialize_virtual_pool_with_token2022` and `initialize_virtual_pool_with_token2022_transfer_hook`. The legacy DBC token badge is still accepted during the transition and will stop working once support for it is removed.
+- Endpoints `create_config`, `create_config_with_transfer_hook`, `create_config2` and `create_config2_with_transfer_hook` now accept a rate limiter `max_limiter_duration` of up to 216,000 slots when the config uses slot activation. This keeps the limit at 12 hours with 200ms slots. Previously the limit was 108,000 slots, which was 12 hours with the earlier 400ms slots.
 
 ### Deprecated
 
