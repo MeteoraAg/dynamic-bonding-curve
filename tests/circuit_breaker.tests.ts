@@ -404,16 +404,9 @@ describe("Circuit breaker", () => {
       );
     });
 
-    it("CreateConfig disables the config and partner metadata endpoints", async () => {
+    it("PartnerAndCreatorManagement disables create_partner_metadata", async () => {
       const { svm, program, partner } = ctx;
-      const base = {
-        payer: partner,
-        leftoverReceiver: partner.publicKey,
-        feeClaimer: partner.publicKey,
-        quoteMint: NATIVE_MINT,
-      };
-
-      await expectGatedBy(ctx, ActionGroup.CreateConfig, () =>
+      await expectGatedBy(ctx, ActionGroup.PartnerAndCreatorManagement, () =>
         createPartnerMetadata(svm, program, {
           name: "partner",
           website: "partner.com",
@@ -422,6 +415,16 @@ describe("Circuit breaker", () => {
           payer: partner,
         })
       );
+    });
+
+    it("CreateConfig disables the config endpoints", async () => {
+      const { svm, program, partner } = ctx;
+      const base = {
+        payer: partner,
+        leftoverReceiver: partner.publicKey,
+        feeClaimer: partner.publicKey,
+        quoteMint: NATIVE_MINT,
+      };
 
       lockedVestingConfig = await expectGatedBy(
         ctx,
@@ -512,9 +515,9 @@ describe("Circuit breaker", () => {
       );
     });
 
-    it("PoolCreatorManagement disables create_virtual_pool_metadata", async () => {
+    it("PartnerAndCreatorManagement disables create_virtual_pool_metadata", async () => {
       const { svm, program, poolCreator } = ctx;
-      await expectGatedBy(ctx, ActionGroup.PoolCreatorManagement, () =>
+      await expectGatedBy(ctx, ActionGroup.PartnerAndCreatorManagement, () =>
         createVirtualPoolMetadata(svm, program, {
           virtualPool: pool,
           name: "pool",
@@ -742,9 +745,9 @@ describe("Circuit breaker", () => {
       );
     });
 
-    it("PoolCreatorManagement disables transfer_pool_creator", async () => {
+    it("PartnerAndCreatorManagement disables transfer_pool_creator", async () => {
       const { svm, program, poolCreator } = ctx;
-      await expectGatedBy(ctx, ActionGroup.PoolCreatorManagement, () =>
+      await expectGatedBy(ctx, ActionGroup.PartnerAndCreatorManagement, () =>
         transferCreator(
           svm,
           program,

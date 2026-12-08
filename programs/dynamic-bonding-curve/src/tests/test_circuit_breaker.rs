@@ -12,7 +12,7 @@ const ALL_ACTION_GROUPS: [ActionGroup; ActionGroup::VARIANT_COUNT] = [
     ActionGroup::ClaimFee,
     ActionGroup::Withdraw,
     ActionGroup::Migration,
-    ActionGroup::PoolCreatorManagement,
+    ActionGroup::PartnerAndCreatorManagement,
 ];
 
 #[test]
@@ -53,7 +53,7 @@ fn test_action_group_bits_are_stable() {
     assert_eq!(ActionGroup::ClaimFee as u8, 3);
     assert_eq!(ActionGroup::Withdraw as u8, 4);
     assert_eq!(ActionGroup::Migration as u8, 5);
-    assert_eq!(ActionGroup::PoolCreatorManagement as u8, 6);
+    assert_eq!(ActionGroup::PartnerAndCreatorManagement as u8, 6);
     assert_eq!(ActionGroup::VARIANT_COUNT, 7);
 }
 
@@ -85,7 +85,7 @@ const EXPECTED_CHECKS: &[(&str, Check)] = &[
     ("claim_protocol_fee2", Check::RemainingAccount("ClaimFee")),
     (
         "create_partner_metadata",
-        Check::EventCpiAccount("CreateConfig"),
+        Check::EventCpiAccount("PartnerAndCreatorManagement"),
     ),
     ("create_config", Check::EventCpiAccount("CreateConfig")),
     (
@@ -121,7 +121,7 @@ const EXPECTED_CHECKS: &[(&str, Check)] = &[
     ),
     (
         "create_virtual_pool_metadata",
-        Check::EventCpiAccount("PoolCreatorManagement"),
+        Check::EventCpiAccount("PartnerAndCreatorManagement"),
     ),
     (
         "claim_creator_trading_fee",
@@ -137,7 +137,7 @@ const EXPECTED_CHECKS: &[(&str, Check)] = &[
     ),
     (
         "transfer_pool_creator",
-        Check::EventCpiAccount("PoolCreatorManagement"),
+        Check::EventCpiAccount("PartnerAndCreatorManagement"),
     ),
     ("withdraw_migration_fee", Check::EventCpiAccount("Withdraw")),
     ("swap", Check::EventCpiAccount("Swap")),

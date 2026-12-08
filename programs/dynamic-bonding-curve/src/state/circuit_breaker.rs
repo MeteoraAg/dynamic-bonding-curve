@@ -23,7 +23,7 @@ pub enum ActionGroup {
     /// `initialize_virtual_pool_with_token2022_transfer_hook`
     CreatePool,
     /// `create_config`, `create_config_with_transfer_hook`, `create_config2`,
-    /// `create_config2_with_transfer_hook`, `create_partner_metadata`
+    /// `create_config2_with_transfer_hook`
     CreateConfig,
     /// `claim_trading_fee`, `claim_trading_fee2`, `claim_creator_trading_fee`,
     /// `claim_creator_trading_fee2`, `claim_partner_pool_creation_fee`, `claim_protocol_fee2`
@@ -35,8 +35,8 @@ pub enum ActionGroup {
     /// `migrate_meteora_damm_lock_lp_token`, `migrate_meteora_damm_claim_lp_token`,
     /// `migration_damm_v2`
     Migration,
-    /// `create_virtual_pool_metadata`, `transfer_pool_creator`
-    PoolCreatorManagement,
+    /// `create_virtual_pool_metadata`, `transfer_pool_creator`, `create_partner_metadata`
+    PartnerAndCreatorManagement,
 }
 
 /// Global circuit breaker, stored in the event authority ([crate::EVENT_AUTHORITY_AND_BUMP]).

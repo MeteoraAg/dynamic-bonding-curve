@@ -21,7 +21,7 @@ export enum ActionGroup {
   ClaimFee,
   Withdraw,
   Migration,
-  PoolCreatorManagement,
+  PartnerAndCreatorManagement,
 }
 
 const ACTION_GROUP_COUNT = Object.values(ActionGroup).filter(

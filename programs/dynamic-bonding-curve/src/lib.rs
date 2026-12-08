@@ -93,7 +93,7 @@ pub mod dynamic_bonding_curve {
     }
 
     /// PARTNER FUNCTIONS ///
-    #[access_control(check_circuit_breaker(&ctx.accounts.event_authority, ActionGroup::CreateConfig))]
+    #[access_control(check_circuit_breaker(&ctx.accounts.event_authority, ActionGroup::PartnerAndCreatorManagement))]
     pub fn create_partner_metadata(
         ctx: Context<CreatePartnerMetadataCtx>,
         metadata: CreatePartnerMetadataParameters,
@@ -222,7 +222,7 @@ pub mod dynamic_bonding_curve {
 
     /// Accepts: VirtualPool or TransferHookPool.
     #[access_control(is_pool_creator(&ctx.accounts.virtual_pool, ctx.accounts.creator.key))]
-    #[access_control(check_circuit_breaker(&ctx.accounts.event_authority, ActionGroup::PoolCreatorManagement))]
+    #[access_control(check_circuit_breaker(&ctx.accounts.event_authority, ActionGroup::PartnerAndCreatorManagement))]
     pub fn create_virtual_pool_metadata(
         ctx: Context<CreateVirtualPoolMetadataCtx>,
         metadata: CreateVirtualPoolMetadataParameters,
@@ -268,7 +268,7 @@ pub mod dynamic_bonding_curve {
 
     /// Accepts: VirtualPool or TransferHookPool.
     #[access_control(is_pool_creator(&ctx.accounts.virtual_pool, ctx.accounts.creator.key))]
-    #[access_control(check_circuit_breaker(&ctx.accounts.event_authority, ActionGroup::PoolCreatorManagement))]
+    #[access_control(check_circuit_breaker(&ctx.accounts.event_authority, ActionGroup::PartnerAndCreatorManagement))]
     pub fn transfer_pool_creator<'info>(ctx: Context<'info, TransferPoolCreatorCtx>) -> Result<()> {
         instructions::handle_transfer_pool_creator(ctx)
     }
