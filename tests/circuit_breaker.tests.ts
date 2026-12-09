@@ -724,7 +724,6 @@ describe("Circuit breaker", () => {
           payer: admin,
           virtualPool: pool,
           dammConfig,
-          leadingRemainingAccounts: eventCpiAccountMetas(),
         })
       );
     });
@@ -783,7 +782,7 @@ describe("Circuit breaker", () => {
       await closeBreaker(ctx);
     });
 
-    it("migration_damm_v2 checks only when the event authority and program lead the remaining accounts", async () => {
+    it("migration_damm_v2 skips the check without the optional accounts", async () => {
       const { svm, program, admin, poolCreator } = ctx;
       const legacyPool = await createPoolWithSplToken(svm, program, {
         poolCreator,
@@ -799,36 +798,20 @@ describe("Circuit breaker", () => {
         config: fixedSupplyConfig,
       });
 
-      const migrate = (leadingRemainingAccounts: AccountMeta[]) =>
+      const migrate = (eventCpiAccounts: boolean) =>
         migrateToDammV2(svm, program, {
           payer: admin,
           virtualPool: legacyPool,
           dammConfig,
-          leadingRemainingAccounts,
+          eventCpiAccounts,
         });
-      const [eventAuthority] = eventCpiAccountMetas();
-      const wrongProgram: AccountMeta = {
-        pubkey: SystemProgram.programId,
-        isSigner: false,
-        isWritable: false,
-      };
 
       await setDisabled(ctx, actionGroupMask(ActionGroup.Migration));
-      await expectThrowsAsync(
-        () => migrate(eventCpiAccountMetas()),
-        ACTION_DISABLED
-      );
-      await expectThrowsAsync(
-        () => migrate([eventAuthority]),
-        "ConstraintAddress"
-      );
-      await expectThrowsAsync(
-        () => migrate([eventAuthority, wrongProgram]),
-        "ConstraintAddress"
-      );
+      await expectThrowsAsync(() => migrate(true), ACTION_DISABLED);
 
-      // A client built before the circuit breaker skips the check
-      await migrate([]);
+      // A client built before the circuit breaker passes the DAMM v2 config as the only account
+      // after the system program, and skips the check
+      await migrate(false);
       await closeBreaker(ctx);
 
       await expectGatedBy(ctx, ActionGroup.Withdraw, () =>

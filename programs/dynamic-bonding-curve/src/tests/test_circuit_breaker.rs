@@ -159,7 +159,7 @@ const EXPECTED_CHECKS: &[(&str, Check)] = &[
         Check::OptionalAccount("Migration"),
     ),
     ("migration_damm_v2_create_metadata", Check::Never),
-    ("migration_damm_v2", Check::RemainingAccount("Migration")),
+    ("migration_damm_v2", Check::OptionalAccount("Migration")),
     ("initialize_circuit_breaker", Check::Never),
     ("close_circuit_breaker", Check::Never),
 ];
@@ -242,16 +242,13 @@ fn test_every_endpoint_checks_circuit_breaker() {
 
 // These endpoints take the event authority and the program as their first two remaining accounts,
 // so a handler of one of them that reads its remaining accounts without stripping them would parse
-// them as its own accounts, e.g. as the DAMM v2 config
+// them as its own accounts, e.g. as transfer hook accounts
 #[test]
 fn test_handlers_strip_event_authority_from_remaining_accounts() {
     let instructions_dir =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/instructions");
     // Handlers of the endpoints that EXPECTED_CHECKS gives a `Check::RemainingAccount`
-    let handlers = [
-        "migration/dynamic_amm_v2/migrate_damm_v2_initialize_pool.rs",
-        "operator/ix_claim_protocol_fee2.rs",
-    ];
+    let handlers = ["operator/ix_claim_protocol_fee2.rs"];
     assert_eq!(
         handlers.len(),
         EXPECTED_CHECKS

@@ -1,12 +1,13 @@
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import {
-  AccountMeta,
   ComputeBudgetProgram,
   Keypair,
   PublicKey,
   SystemProgram,
 } from "@solana/web3.js";
 import { LiteSVM } from "../utils/litesvmCompat";
+import { deriveEventAuthority } from "../utils/accounts";
+import { removeOptionalEventCpiAccounts } from "./circuitBreaker";
 import {
   DAMM_V2_PROGRAM_ID,
   deriveDammV2PoolAddress,
@@ -49,8 +50,8 @@ export type MigrateMeteoraDammV2Params = {
   payer: Keypair;
   virtualPool: PublicKey;
   dammConfig: PublicKey;
-  // Passed before the DAMM v2 config, e.g. the event authority and the program
-  leadingRemainingAccounts?: AccountMeta[];
+  // optional event authority and program
+  eventCpiAccounts?: boolean;
 };
 
 export async function migrateToDammV2(
@@ -102,15 +103,6 @@ export async function migrateToDammV2(
   const tokenQuoteProgram =
     configState.quoteTokenFlag == 0 ? TOKEN_PROGRAM_ID : TOKEN_2022_PROGRAM_ID;
 
-  const remainingAccounts: AccountMeta[] = [
-    ...(params.leadingRemainingAccounts ?? []),
-    {
-      isSigner: false,
-      isWritable: false,
-      pubkey: dammConfig,
-    },
-  ];
-
   const transaction = await program.methods
     .migrationDammV2()
     .accountsStrict({
@@ -139,9 +131,14 @@ export async function migrateToDammV2(
       token2022Program: TOKEN_2022_PROGRAM_ID,
       systemProgram: SystemProgram.programId,
       dammEventAuthority: deriveDammV2EventAuthority(),
+      dammV2Config: dammConfig,
+      eventAuthority: deriveEventAuthority(),
+      program: program.programId,
     })
-    .remainingAccounts(remainingAccounts)
     .transaction();
+  if (params.eventCpiAccounts === false) {
+    removeOptionalEventCpiAccounts(transaction);
+  }
   transaction.add(
     ComputeBudgetProgram.setComputeUnitLimit({
       units: 600_000,

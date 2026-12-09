@@ -378,7 +378,7 @@ pub mod dynamic_bonding_curve {
     }
 
     /// Accepts: VirtualPool or TransferHookPool.
-    #[access_control(check_optional_circuit_breaker(ctx.remaining_accounts, ActionGroup::Migration))]
+    #[access_control(check_optional_account_circuit_breaker(&ctx.accounts.event_authority, ActionGroup::Migration))]
     pub fn migration_damm_v2<'info>(ctx: Context<'info, MigrateDammV2Ctx<'info>>) -> Result<()> {
         instructions::handle_migrate_damm_v2(ctx)
     }
