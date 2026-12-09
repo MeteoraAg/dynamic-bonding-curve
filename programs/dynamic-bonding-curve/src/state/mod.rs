@@ -13,3 +13,5 @@ pub mod operator;
 pub use operator::*;
 pub mod token_badge;
 pub use token_badge::*;
+pub mod circuit_breaker;
+pub use circuit_breaker::*;

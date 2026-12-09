@@ -16,10 +16,14 @@ import {
   sendTransactionMaybeThrow,
   VirtualCurveProgram,
 } from "../utils";
+import { removeOptionalEventCpiAccounts } from "./circuitBreaker";
 
 export type CreateLockerParameters = {
   payer: Keypair;
   virtualPool: PublicKey;
+  // false sends the account layout of a client built before the circuit breaker, without the
+  // optional event authority and program
+  eventCpiAccounts?: boolean;
 };
 
 export async function createLocker(
@@ -67,6 +71,9 @@ export async function createLocker(
     })
     .preInstructions(preInstructions)
     .transaction();
+  if (params.eventCpiAccounts === false) {
+    removeOptionalEventCpiAccounts(transaction);
+  }
 
   sendTransactionMaybeThrow(svm, transaction, [payer]);
 }

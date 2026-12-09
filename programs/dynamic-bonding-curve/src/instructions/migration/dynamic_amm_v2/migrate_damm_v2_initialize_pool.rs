@@ -136,17 +136,24 @@ pub struct MigrateDammV2Ctx<'info> {
     pub damm_event_authority: UncheckedAccount<'info>,
     /// System program.
     pub system_program: Program<'info, System>,
-    // Remaining accounts:
-    // 0. [READ-ONLY] damm v2 config account
+
+    /// damm v2 config account
     // A DBC token badge is only valid within DBC, damm-v2 uses its own token badge
     // All damm-v2 configs used by DBC have the `CreatePoolWithoutMintValidation` permission, so a quote mint that is not permissionless-supported by damm-v2 can still migrate.
+    pub damm_v2_config: AccountLoader<'info, damm_v2::accounts::Config>,
+
+    /// CHECK: event_authority
+    #[account(address = crate::EVENT_AUTHORITY_AND_BUMP.0)]
+    pub event_authority: Option<UncheckedAccount<'info>>,
+    /// CHECK: program
+    #[account(address = crate::ID)]
+    pub program: Option<UncheckedAccount<'info>>,
 }
 
 impl<'info> MigrateDammV2Ctx<'info> {
     #[allow(clippy::too_many_arguments)]
     fn create_pool(
         &self,
-        pool_config: AccountInfo<'info>,
         liquidity: u128,
         sqrt_price: u128,
         bump: u8,
@@ -190,7 +197,7 @@ impl<'info> MigrateDammV2Ctx<'info> {
                                         .to_account_info(),
                                     payer: self.pool_authority.to_account_info(),
                                     pool_creator_authority: self.pool_authority.to_account_info(),
-                                    config: pool_config.to_account_info(),
+                                    config: self.damm_v2_config.to_account_info(),
                                     pool_authority: self.damm_pool_authority.to_account_info(),
                                     pool: self.pool.to_account_info(),
                                     position: self.first_position.to_account_info(),
@@ -224,7 +231,7 @@ impl<'info> MigrateDammV2Ctx<'info> {
                                         .first_position_nft_account
                                         .to_account_info(),
                                     payer: self.pool_authority.to_account_info(),
-                                    config: pool_config.to_account_info(),
+                                    config: self.damm_v2_config.to_account_info(),
                                     pool_authority: self.damm_pool_authority.to_account_info(),
                                     pool: self.pool.to_account_info(),
                                     position: self.first_position.to_account_info(),
@@ -516,18 +523,11 @@ impl<'info> MigrateDammV2Ctx<'info> {
 
     fn validate(
         &self,
-        remaining_accounts: &'info [AccountInfo<'info>],
         config: &PoolConfig,
         virtual_pool: &PoolState,
         migration_fee_option: MigrationFeeOption,
     ) -> Result<()> {
-        require!(
-            !remaining_accounts.is_empty(),
-            PoolError::MissingPoolConfigInRemainingAccount
-        );
-        let damm_config_loader: AccountLoader<'_, damm_v2::accounts::Config> =
-            AccountLoader::try_from(&remaining_accounts[0])?;
-        let damm_config = damm_config_loader.load()?;
+        let damm_config = self.damm_v2_config.load()?;
         validate_config_key(&damm_config, migration_fee_option)?;
 
         require!(
@@ -687,12 +687,8 @@ fn process_migrate_damm_v2<'info>(ctx: Context<'info, MigrateDammV2Ctx<'info>>) 
     let pool_loader = PoolAccountLoader::try_from(&ctx.accounts.virtual_pool)?;
     let mut virtual_pool = pool_loader.load_mut()?;
 
-    ctx.accounts.validate(
-        ctx.remaining_accounts,
-        &config,
-        &virtual_pool,
-        migration_fee_option,
-    )?;
+    ctx.accounts
+        .validate(&config, &virtual_pool, migration_fee_option)?;
 
     let initial_quote_vault_amount = ctx.accounts.quote_vault.amount;
     let initial_base_vault_amount = ctx.accounts.base_vault.amount;
@@ -774,7 +770,6 @@ fn process_migrate_damm_v2<'info>(ctx: Context<'info, MigrateDammV2Ctx<'info>>) 
     // create pool
     msg!("create pool");
     ctx.accounts.create_pool(
-        ctx.remaining_accounts[0].clone(),
         first_position_liquidity_distribution
             .get_total_liquidity()?
             .safe_add(dead_liquidity)?, // we add dead liquidity in first position liquidity
@@ -932,12 +927,8 @@ fn process_migrate_damm_v2_with_transfer_fee<'info>(
     let pool_loader = PoolAccountLoader::try_from(&ctx.accounts.virtual_pool)?;
     let mut virtual_pool = pool_loader.load_mut()?;
 
-    ctx.accounts.validate(
-        ctx.remaining_accounts,
-        &config,
-        &virtual_pool,
-        migration_fee_option,
-    )?;
+    ctx.accounts
+        .validate(&config, &virtual_pool, migration_fee_option)?;
 
     let initial_quote_vault_amount = ctx.accounts.quote_vault.amount;
     let initial_base_vault_amount = ctx.accounts.base_vault.amount;
@@ -1036,7 +1027,6 @@ fn process_migrate_damm_v2_with_transfer_fee<'info>(
     msg!("create pool");
     let total_position_liquidity = distributable_liquidity.safe_add(dead_liquidity)?;
     ctx.accounts.create_pool(
-        ctx.remaining_accounts[0].clone(),
         total_position_liquidity, // the single deposit funds both positions plus dead liquidity
         pool_sqrt_price,
         const_pda::pool_authority::BUMP,

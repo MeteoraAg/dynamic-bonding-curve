@@ -6,7 +6,7 @@ use crate::{
 #[test]
 fn test_initialize_with_full_permission() {
     let permission: u128 = bitmask_max(OperatorPermission::VARIANT_COUNT);
-    assert_eq!(permission, 0b11111);
+    assert_eq!(permission, 0b111111);
 
     let operator = Operator {
         permission,
@@ -22,6 +22,8 @@ fn test_initialize_with_full_permission() {
     assert!(operator.is_permission_allow(OperatorPermission::CloseTokenBadge));
 
     assert!(operator.is_permission_allow(OperatorPermission::RevokeTransferHook));
+
+    assert!(operator.is_permission_allow(OperatorPermission::CircuitBreaker));
 }
 
 #[test]
