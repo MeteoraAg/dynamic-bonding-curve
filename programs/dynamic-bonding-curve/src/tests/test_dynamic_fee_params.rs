@@ -8,7 +8,7 @@ use crate::{
         fee::FEE_DENOMINATOR,
         BASIS_POINT_MAX, ONE_Q64,
     },
-    params::fee_parameters::to_numerator,
+    params::fee_parameters::{to_numerator, DynamicFeeParameters},
     state::{fee::VolatilityTracker, DynamicFeeConfig},
     PoolError,
 };
@@ -107,4 +107,24 @@ pub fn test_validate_dynamic_fee_params() {
 
     // less than 1%
     assert!(diff < 1);
+}
+
+#[test]
+fn test_validate_dynamic_fee_filter_period() {
+    let params = DynamicFeeParameters {
+        bin_step: BIN_STEP_BPS_DEFAULT,
+        bin_step_u128: BIN_STEP_BPS_U128_DEFAULT,
+        filter_period: 1,
+        decay_period: 120,
+        reduction_factor: 5000,
+        max_volatility_accumulator: MAX_VOLATILITY_ACCUMULATOR,
+        variable_fee_control: 956,
+    };
+    assert!(params.validate().is_ok());
+
+    let zero_filter_period_params = DynamicFeeParameters {
+        filter_period: 0,
+        ..params
+    };
+    assert!(zero_filter_period_params.validate().is_err());
 }
