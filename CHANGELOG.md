@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Endpoint `close_operator_account` requires `rent_receiver` to be the admin and returns `InvalidRentReceiver` otherwise. Previously any `rent_receiver` was accepted.
 - `create_token_badge` now always fails with the new `DeprecatedEndpoint` error.
 - Endpoints `create_config`, `create_config_with_transfer_hook`, `create_config2` and `create_config2_with_transfer_hook` reject a dynamic fee `reduction_factor` of 10,000 (100%) with `InvalidInput`: it must be in `[0, 9999]`. Previously 10,000 was accepted and kept the whole volatility on every decay, so the dynamic fee never decayed for as long as the pool was swapped at least once every `decay_period`.
+- Endpoints `create_config`, `create_config_with_transfer_hook`, `create_config2` and `create_config2_with_transfer_hook` reject a dynamic fee `filter_period` of 0 with `InvalidInput`: it must be in `[1, decay_period - 1]`. Previously 0 was accepted and applied the decay on every swap, including swaps in the same second as a large price move.
 
 ## dynamic_bonding_curve [0.2.2] [PR #211](https://github.com/MeteoraAg/dynamic-bonding-curve/pull/211)
 
