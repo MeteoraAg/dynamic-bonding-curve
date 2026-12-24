@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Added endpoint `create_config2_with_transfer_hook` to support creating a base mint with a transfer hook and a transfer fee. The endpoint takes an optional `TransferFeeParameters` argument.
 - Added operator endpoint `revoke_transfer_hook` to revoke a transfer hook program id and the transfer hook authority on a base mint. This keeps the pair tradeable when the transfer hook program blocks transfers, for example because it was closed. Swaps must still go through `swap2_with_transfer_hook` with no transfer hook accounts.
+- Added operator endpoint `migrate_meteora_damm_to_damm_v2` to migrate a pool whose config has `MigrationOption::MeteoraDamm` to DAMM v2. DAMM v1 no longer allows pool creation, so `migrate_meteora_damm` cannot migrate such a pool. Note that the config of a pool migrated by `migrate_meteora_damm_to_damm_v2` keeps `MigrationOption::MeteoraDamm`. Indexers must read the DAMM v2 pool address from `EvtMigrateMeteoraDammToDammV2`. Endpoint `transfer_pool_creator` still requires the `MeteoraDammMigrationMetadata` account as the first remaining account for such a pool.
 
 ### Changed
 

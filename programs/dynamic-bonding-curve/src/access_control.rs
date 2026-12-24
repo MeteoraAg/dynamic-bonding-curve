@@ -1,5 +1,5 @@
 use crate::assert_eq_admin;
-use crate::state::{ClaimFeeOperator, Operator, OperatorPermission};
+use crate::state::{ClaimFeeOperator, MigrationOption, Operator, OperatorPermission};
 use crate::PoolError;
 use crate::{ConfigAccountLoader, PoolAccountLoader};
 use anchor_lang::prelude::*;
@@ -62,4 +62,19 @@ pub fn is_valid_operator_role<'info>(
     } else {
         err!(PoolError::InvalidPermission)
     }
+}
+
+pub fn is_migration_option<'info>(
+    config: &AccountInfo<'info>,
+    migration_option: MigrationOption,
+) -> Result<()> {
+    let config_loader = ConfigAccountLoader::try_from(config)?;
+    let config = config_loader.load()?;
+    let config_migration_option = MigrationOption::try_from(config.migration_option)
+        .map_err(|_| PoolError::InvalidMigrationOption)?;
+    require!(
+        config_migration_option == migration_option,
+        PoolError::InvalidMigrationOption
+    );
+    Ok(())
 }

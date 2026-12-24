@@ -553,13 +553,6 @@ impl<'info> MigrateDammV2Ctx<'info> {
             PoolError::PoolIsIncompleted
         );
 
-        let migration_option = MigrationOption::try_from(config.migration_option)
-            .map_err(|_| PoolError::InvalidMigrationOption)?;
-        require!(
-            migration_option == MigrationOption::DammV2,
-            PoolError::InvalidMigrationOption
-        );
-
         Ok(())
     }
 }

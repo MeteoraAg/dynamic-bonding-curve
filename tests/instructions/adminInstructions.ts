@@ -22,6 +22,7 @@ export enum OperatorPermission {
   CreateTokenBadge,
   CloseTokenBadge,
   RevokeTransferHook,
+  MigrateMeteoraDammToDammV2,
 }
 
 export function encodePermissions(permissions: OperatorPermission[]): BN {

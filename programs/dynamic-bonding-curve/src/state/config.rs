@@ -508,7 +508,7 @@ impl MigratedTransferFeeAuthorityOption {
     AnchorSerialize,
 )]
 pub enum MigrationOption {
-    /// Deprecated for new configs and pools. Exisiting pools can still migrate to DAMMv1.
+    /// Deprecated for new configs and pools. DAMM v1 rejects pool creation, so an operator migrates existing pools to DAMM v2.
     /// Kept for backwards compatibility.
     MeteoraDamm,
     DammV2,

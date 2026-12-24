@@ -10,7 +10,11 @@ export const METEORA_DAMM_MIGRATION_OPTION = 0;
 const CONFIG_MIGRATION_OPTION_OFFSET =
   8 + 32 + 32 + 32 + 80 + 16 + 16 + 14 + 2 + 1;
 
-// Overwrite a config's migration option with the deprecated DAMM v1 option
+// migration_option, activation_type and token_decimal are 1 byte each
+const CONFIG_VERSION_OFFSET = CONFIG_MIGRATION_OPTION_OFFSET + 3;
+
+// Overwrite a config's migration option with the deprecated DAMM v1 option.
+// The version becomes 0 because every DAMM v1 config was created before the version field was added
 export function setDeprecatedMeteoraDammConfig(
   svm: LiteSVM,
   config: PublicKey
@@ -21,15 +25,16 @@ export function setDeprecatedMeteoraDammConfig(
   }
 
   const data = Buffer.from(account.data);
-  if (data.length <= CONFIG_MIGRATION_OPTION_OFFSET) {
+  if (data.length <= CONFIG_VERSION_OFFSET) {
     throw new Error(
-      `Config ${config.toBase58()} is too small to hold a migration option`
+      `Config ${config.toBase58()} is too small to hold a migration option and a version`
     );
   }
   data.writeUInt8(
     METEORA_DAMM_MIGRATION_OPTION,
     CONFIG_MIGRATION_OPTION_OFFSET
   );
+  data.writeUInt8(0, CONFIG_VERSION_OFFSET);
 
   svm.setAccount(config, {
     data: new Uint8Array(data),

@@ -11,6 +11,7 @@ import {
   DAMM_V2_PROGRAM_ID,
   deriveDammV2PoolAddress,
   deriveMigrationDammV2MetadataAddress,
+  deriveOperatorAddress,
   derivePoolAuthority,
   getConfig,
   getVirtualPool,
@@ -51,15 +52,15 @@ export type MigrateMeteoraDammV2Params = {
   dammConfig: PublicKey;
 };
 
-export async function migrateToDammV2(
+function getMigrateDammV2Accounts(
   svm: LiteSVM,
   program: VirtualCurveProgram,
-  params: MigrateMeteoraDammV2Params
-): Promise<{
-  dammPool: PublicKey;
-  firstPosition: PublicKey;
-  secondPosition: PublicKey;
-}> {
+  params: {
+    payer: PublicKey;
+    virtualPool: PublicKey;
+    dammConfig: PublicKey;
+  }
+) {
   const { payer, virtualPool, dammConfig } = params;
   const virtualPoolState = getVirtualPool(svm, program, virtualPool);
 
@@ -108,9 +109,8 @@ export async function migrateToDammV2(
     },
   ];
 
-  const transaction = await program.methods
-    .migrationDammV2()
-    .accountsStrict({
+  return {
+    accounts: {
       virtualPool,
       migrationMetadata,
       config: virtualPoolState.config,
@@ -130,13 +130,38 @@ export async function migrateToDammV2(
       tokenBVault,
       baseVault: virtualPoolState.baseVault,
       quoteVault: virtualPoolState.quoteVault,
-      payer: payer.publicKey,
+      payer,
       tokenBaseProgram,
       tokenQuoteProgram,
       token2022Program: TOKEN_2022_PROGRAM_ID,
       systemProgram: SystemProgram.programId,
       dammEventAuthority: deriveDammV2EventAuthority(),
-    })
+    },
+    remainingAccounts,
+    positionNftSigners: [firstPositionNftKP, secondPositionNftKP],
+  };
+}
+
+export async function migrateToDammV2(
+  svm: LiteSVM,
+  program: VirtualCurveProgram,
+  params: MigrateMeteoraDammV2Params
+): Promise<{
+  dammPool: PublicKey;
+  firstPosition: PublicKey;
+  secondPosition: PublicKey;
+}> {
+  const { payer, virtualPool, dammConfig } = params;
+  const { accounts, remainingAccounts, positionNftSigners } =
+    getMigrateDammV2Accounts(svm, program, {
+      payer: payer.publicKey,
+      virtualPool,
+      dammConfig,
+    });
+
+  const transaction = await program.methods
+    .migrationDammV2()
+    .accountsStrict(accounts)
     .remainingAccounts(remainingAccounts)
     .transaction();
   transaction.add(
@@ -147,15 +172,57 @@ export async function migrateToDammV2(
   sendTransactionMaybeThrow(
     svm,
     transaction,
-    [payer, firstPositionNftKP, secondPositionNftKP]
+    [payer, ...positionNftSigners]
     // true
   );
 
   return {
-    dammPool,
-    firstPosition,
-    secondPosition,
+    dammPool: accounts.pool,
+    firstPosition: accounts.firstPosition,
+    secondPosition: accounts.secondPosition,
   };
+}
+
+export type MigrateMeteoraDammToDammV2Params = {
+  operator: Keypair;
+  virtualPool: PublicKey;
+  dammConfig: PublicKey;
+};
+
+// The operator also pays, because a separate payer makes the transaction larger than the size limit
+export async function migrateMeteoraDammToDammV2(
+  svm: LiteSVM,
+  program: VirtualCurveProgram,
+  params: MigrateMeteoraDammToDammV2Params
+) {
+  const { operator, virtualPool, dammConfig } = params;
+  const { accounts, remainingAccounts, positionNftSigners } =
+    getMigrateDammV2Accounts(svm, program, {
+      payer: operator.publicKey,
+      virtualPool,
+      dammConfig,
+    });
+
+  const transaction = await program.methods
+    .migrateMeteoraDammToDammV2()
+    .accountsPartial({
+      operator: deriveOperatorAddress(operator.publicKey),
+      signer: operator.publicKey,
+      migrateDammV2: accounts,
+    })
+    .remainingAccounts(remainingAccounts)
+    .transaction();
+  transaction.add(
+    ComputeBudgetProgram.setComputeUnitLimit({
+      units: 600_000,
+    })
+  );
+  sendTransactionMaybeThrow(svm, transaction, [
+    operator,
+    ...positionNftSigners,
+  ]);
+
+  return accounts;
 }
 
 export function deriveDammV2EventAuthority() {
