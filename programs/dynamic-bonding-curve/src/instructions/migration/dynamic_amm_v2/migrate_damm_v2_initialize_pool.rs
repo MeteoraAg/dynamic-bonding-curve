@@ -637,11 +637,22 @@ fn validate_config_key(
     Ok(())
 }
 
-pub fn handle_migrate_damm_v2<'info>(ctx: Context<'info, MigrateDammV2Ctx<'info>>) -> Result<()> {
+pub fn handle_migrate_damm_v2<'info>(
+    ctx: Context<'info, MigrateDammV2Ctx<'info>>,
+    expected_migration_option: MigrationOption,
+) -> Result<()> {
     // before migration, transfer fee is locked, so we can get it directly from config key
     let (is_legacy_config, base_transfer_fee) = {
         let config_loader = ConfigAccountLoader::try_from(&ctx.accounts.config)?;
         let config = config_loader.load()?;
+
+        let migration_option = MigrationOption::try_from(config.migration_option)
+            .map_err(|_| PoolError::InvalidMigrationOption)?;
+        require!(
+            migration_option == expected_migration_option,
+            PoolError::InvalidMigrationOption
+        );
+
         (config.is_legacy_config(), config.get_base_transfer_fee())
     };
 

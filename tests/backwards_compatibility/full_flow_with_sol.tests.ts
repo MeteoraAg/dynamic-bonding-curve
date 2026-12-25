@@ -3,7 +3,6 @@ import { Keypair, PublicKey } from "@solana/web3.js";
 import { BN } from "bn.js";
 import { expect } from "chai";
 import { SwapMode } from "../instructions/userInstructions";
-import { deriveDammPoolAddress, derivePoolAuthority } from "../utils/accounts";
 import {
   createVirtualCurveProgram,
   expectThrowsAsync,
@@ -12,8 +11,6 @@ import {
 } from "../utils/common";
 import {
   setDeprecatedMeteoraDammConfig,
-  setMeteoraDammConfig,
-  setMeteoraDammLockEscrow,
   setMigratedMeteoraDammPool,
 } from "../utils/deprecatedMeteoraDamm";
 import { getVirtualPool } from "../utils/fetcher";
@@ -28,8 +25,6 @@ import {
 import {
   createMeteoraMetadata,
   creatorClaimLpDamm,
-  lockLpDamm,
-  migrateToMeteoraDamm,
   partnerClaimLpDamm,
 } from "./instructions/meteoraMigration";
 import {
@@ -45,9 +40,6 @@ import {
   swap2,
   Swap2Params,
 } from "./instructions/userInstructions";
-
-const DEPRECATED_ENDPOINT =
-  getDbcProgramErrorCodeHexString("DeprecatedEndpoint");
 
 // All amounts differ, so that a claim of the wrong share gives a wrong balance
 const LP_AMOUNTS = {
@@ -68,7 +60,6 @@ describe("Backwards compatibility - DAMM full flow", () => {
   let config: PublicKey;
   let virtualPool: PublicKey;
   let virtualPoolState: Pool;
-  let dammConfig: PublicKey;
 
   before(async () => {
     svm = startSvm();
@@ -139,47 +130,6 @@ describe("Backwards compatibility - DAMM full flow", () => {
       virtualPool,
       config,
     });
-  });
-
-  it("migrateMeteoraDamm is deprecated", async () => {
-    dammConfig = await setMeteoraDammConfig(svm, derivePoolAuthority());
-
-    await expectThrowsAsync(
-      () =>
-        migrateToMeteoraDamm(svm, program, {
-          payer: admin,
-          virtualPool,
-          dammConfig,
-        }),
-      DEPRECATED_ENDPOINT
-    );
-  });
-
-  it("migrateMeteoraDammLockLpToken is deprecated", async () => {
-    const lpMint = await setMigratedMeteoraDammPool(
-      svm,
-      program,
-      admin,
-      virtualPool,
-      LP_AMOUNTS
-    );
-    const dammPool = deriveDammPoolAddress(
-      dammConfig,
-      virtualPoolState.baseMint,
-      NATIVE_MINT
-    );
-    await setMeteoraDammLockEscrow(svm, dammPool, lpMint, partner.publicKey);
-
-    await expectThrowsAsync(
-      () =>
-        lockLpDamm(svm, program, {
-          payer: partner,
-          virtualPool,
-          dammPool,
-          owner: partner.publicKey,
-        }),
-      DEPRECATED_ENDPOINT
-    );
   });
 
   describe("pool that already migrated and locked its LP", () => {

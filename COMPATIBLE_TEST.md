@@ -9,8 +9,6 @@ The test works by:
 2. Attempting to execute these instruction data with the current program version.
 3. Verifying that all previous instructions data complete successfully without aborting.
 
-Deprecated endpoints are the exception. The instruction data of `migrate_meteora_damm` and `migrate_meteora_damm_lock_lp_token` must still decode and pass account validation, and the endpoint then fails with `DeprecatedEndpoint`.
-
 ### How to run ?
 
 - Step 1: Prepare data

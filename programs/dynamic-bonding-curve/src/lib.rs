@@ -83,7 +83,6 @@ pub mod dynamic_bonding_curve {
     }
 
     /// Accepts: VirtualPool only.
-    #[access_control(is_migration_option(&ctx.accounts.migrate_damm_v2.config, state::MigrationOption::MeteoraDamm))]
     #[access_control(is_valid_operator_role(&ctx.accounts.operator, ctx.accounts.signer.key, OperatorPermission::MigrateMeteoraDammToDammV2))]
     pub fn migrate_meteora_damm_to_damm_v2<'info>(
         ctx: Context<'info, MigrateMeteoraDammToDammV2Ctx<'info>>,
@@ -367,8 +366,7 @@ pub mod dynamic_bonding_curve {
     }
 
     /// Accepts: VirtualPool or TransferHookPool.
-    #[access_control(is_migration_option(&ctx.accounts.config, state::MigrationOption::DammV2))]
     pub fn migration_damm_v2<'info>(ctx: Context<'info, MigrateDammV2Ctx<'info>>) -> Result<()> {
-        instructions::handle_migrate_damm_v2(ctx)
+        instructions::handle_migrate_damm_v2(ctx, state::MigrationOption::DammV2)
     }
 }

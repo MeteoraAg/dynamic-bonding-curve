@@ -1,6 +1,10 @@
 use anchor_lang::prelude::*;
 
-use crate::{event::EvtMigrateMeteoraDammToDammV2, instructions::migration::*, state::Operator};
+use crate::{
+    event::EvtMigrateMeteoraDammToDammV2,
+    instructions::migration::*,
+    state::{MigrationOption, Operator},
+};
 
 #[event_cpi]
 #[derive(Accounts)]
@@ -20,12 +24,15 @@ pub fn handle_migrate_meteora_damm_to_damm_v2<'info>(
     let config = ctx.accounts.migrate_damm_v2.config.key();
     let damm_v2_pool = ctx.accounts.migrate_damm_v2.pool.key();
 
-    handle_migrate_damm_v2(Context::new(
-        ctx.program_id,
-        &mut ctx.accounts.migrate_damm_v2,
-        ctx.remaining_accounts,
-        ctx.bumps.migrate_damm_v2,
-    ))?;
+    handle_migrate_damm_v2(
+        Context::new(
+            ctx.program_id,
+            &mut ctx.accounts.migrate_damm_v2,
+            ctx.remaining_accounts,
+            ctx.bumps.migrate_damm_v2,
+        ),
+        MigrationOption::MeteoraDamm,
+    )?;
 
     emit_cpi!(EvtMigrateMeteoraDammToDammV2 {
         virtual_pool,
