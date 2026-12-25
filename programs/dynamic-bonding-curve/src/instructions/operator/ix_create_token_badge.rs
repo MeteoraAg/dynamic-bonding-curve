@@ -4,7 +4,6 @@ use anchor_spl::token_interface::Mint;
 use crate::{
     constants::seeds::TOKEN_BADGE_PREFIX,
     state::{Operator, TokenBadge},
-    PoolError,
 };
 
 #[event_cpi]
@@ -33,10 +32,4 @@ pub struct CreateTokenBadgeCtx<'info> {
     pub payer: Signer<'info>,
 
     pub system_program: Program<'info, System>,
-}
-
-/// Deprecated: token badges are created in the access-registry program, which `get_mint_score` accepts.
-/// Existing DBC token badges stay valid during the transition and can still be closed.
-pub fn handle_create_token_badge(_ctx: Context<CreateTokenBadgeCtx>) -> Result<()> {
-    err!(PoolError::DeprecatedEndpoint)
 }

@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Deprecated `create_config_with_transfer_hook` endpoint in favour of `create_config2_with_transfer_hook`.
 - Deprecated the `EvtCreateConfigV2WithTransferHook` event in favour of `EvtCreateConfig3WithTransferHook`.
 - `create_token_badge` is deprecated in favour of creating the badge in the access-registry program.
+- Deprecated `migrate_meteora_damm` and `migrate_meteora_damm_lock_lp_token` endpoints. DAMM v1 no longer allows pool creation or locking LP. A pool whose config has `MigrationOption::MeteoraDamm` is migrated with `migrate_meteora_damm_to_damm_v2`.
 
 ### Removed
 
@@ -45,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On mainnet, the Squads multisig `3YyYuJDv6nxq94DLioHnh6dizBDy5vjhnbipUTNU4z6r` replaces the admin keys `5unTfT2kssBuNvHPY6LbJfJpLqEcdMxGYLWHwShaeTLi` and `DHLXnJdACTY83yKwnUkeoDjqi4QBbsYGa1v8tJL76ViX`. On devnet, the admin key `5unTfT2kssBuNvHPY6LbJfJpLqEcdMxGYLWHwShaeTLi` is removed, leaving `DHLXnJdACTY83yKwnUkeoDjqi4QBbsYGa1v8tJL76ViX` as the only admin. Admin endpoints signed by a removed key now fail.
 - Endpoint `close_operator_account` requires `rent_receiver` to be the admin and returns `InvalidRentReceiver` otherwise. Previously any `rent_receiver` was accepted.
 - `create_token_badge` now always fails with the new `DeprecatedEndpoint` error.
+- Endpoints `migrate_meteora_damm` and `migrate_meteora_damm_lock_lp_token` now always fail with `DeprecatedEndpoint`. Previously they called DAMM v1 to create the pool and to lock LP.
 - Endpoints `create_config`, `create_config_with_transfer_hook`, `create_config2` and `create_config2_with_transfer_hook` reject a dynamic fee `reduction_factor` of 10,000 (100%) with `InvalidInput`: it must be in `[0, 9999]`. Previously 10,000 was accepted and kept the whole volatility on every decay, so the dynamic fee never decayed for as long as the pool was swapped at least once every `decay_period`.
 
 ## dynamic_bonding_curve [0.2.2] [PR #211](https://github.com/MeteoraAg/dynamic-bonding-curve/pull/211)

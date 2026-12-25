@@ -17,17 +17,14 @@ import VaultIDL from "../../idls/dynamic_vault.json";
 import { DynamicVault as Vault } from "./idl/dynamic_vault";
 import AmmIDL from "../../idls/dynamic_amm.json";
 import DammV2IDL from "../../idls/damm_v2.json";
-import { DynamicAmm as Damm } from "./idl/dynamic_amm";
+import { Amm as Damm } from "./idl/dynamic_amm";
 import { CpAmm as DammV2 } from "./idl/damm_v2";
 import {
   BaseFee,
   ConfigParameters,
   createConfig,
   CreateConfigParams,
-  createMeteoraMetadata,
   createPoolWithSplToken,
-  MigrateMeteoraParams,
-  migrateToMeteoraDamm,
   swap,
   SwapMode,
   createMeteoraDammV2Metadata,
@@ -41,31 +38,21 @@ import {
   PublicKey,
   Signer,
   SystemProgram,
-  SYSVAR_RENT_PUBKEY,
   Transaction,
   TransactionInstruction,
   LAMPORTS_PER_SOL,
 } from "@solana/web3.js";
 import { derivePoolAuthority } from "./accounts";
 import {
-  DAMM_PROGRAM_ID,
   DAMM_V2_PROGRAM_ID,
   MAX_SQRT_PRICE,
   MIN_SQRT_PRICE,
   U64_MAX,
 } from "./constants";
-import {
-  BorshFeeTimeScheduler,
-  DynamicVault,
-  VirtualCurveProgram,
-} from "./types";
+import { BorshFeeTimeScheduler, VirtualCurveProgram } from "./types";
 import { getVirtualPool } from "./fetcher";
 import { TransferHookCounter } from "./idl/transfer_hook_counter";
 import TransferHookCounterIDL from "../../idls/transfer_hook_counter.json";
-
-const BASE_ADDRESS = new PublicKey(
-  "HWzXGcGHy4tcpYfaRDCyLNzXqBTv3E6BttpCH2vJxArv"
-);
 
 export function createVirtualCurveProgram(): VirtualCurveProgram {
   const wallet = new Wallet(Keypair.generate());
@@ -302,130 +289,6 @@ export const SET_COMPUTE_UNIT_LIMIT_IX =
     units: 1_400_000,
   });
 
-export async function createInitializePermissionlessDynamicVaultIx(
-  mint: PublicKey,
-  payer: PublicKey
-): Promise<{
-  vaultKey: PublicKey;
-  tokenVaultKey: PublicKey;
-  lpMintKey: PublicKey;
-  instruction: TransactionInstruction;
-}> {
-  const program = createVaultProgram();
-  const vaultKey = PublicKey.findProgramAddressSync(
-    [Buffer.from("vault"), mint.toBuffer(), BASE_ADDRESS.toBuffer()],
-    program.programId
-  )[0];
-
-  const tokenVaultKey = PublicKey.findProgramAddressSync(
-    [Buffer.from("token_vault"), vaultKey.toBuffer()],
-    program.programId
-  )[0];
-
-  const lpMintKey = PublicKey.findProgramAddressSync(
-    [Buffer.from("lp_mint"), vaultKey.toBuffer()],
-    program.programId
-  )[0];
-
-  const ix = await program.methods
-    .initialize()
-    .accountsPartial({
-      vault: vaultKey,
-      tokenVault: tokenVaultKey,
-      tokenMint: mint,
-      lpMint: lpMintKey,
-      payer,
-      rent: SYSVAR_RENT_PUBKEY,
-      tokenProgram: TOKEN_PROGRAM_ID,
-      systemProgram: SystemProgram.programId,
-    })
-    .instruction();
-
-  return {
-    instruction: ix,
-    vaultKey,
-    tokenVaultKey,
-    lpMintKey,
-  };
-}
-
-export async function createVaultIfNotExists(
-  svm: LiteSVM,
-  mint: PublicKey,
-  payer: Keypair
-): Promise<{
-  vaultPda: PublicKey;
-  tokenVaultPda: PublicKey;
-  lpMintPda: PublicKey;
-}> {
-  const vaultIx = await createInitializePermissionlessDynamicVaultIx(
-    mint,
-    payer.publicKey
-  );
-
-  const vaultAccount = svm.getAccount(vaultIx.vaultKey);
-  if (!vaultAccount) {
-    let tx = new Transaction();
-    tx.recentBlockhash = svm.latestBlockhash();
-    tx.add(vaultIx.instruction);
-    tx.sign(payer);
-    svm.sendTransaction(tx);
-  }
-
-  return {
-    vaultPda: vaultIx.vaultKey,
-    tokenVaultPda: vaultIx.tokenVaultKey,
-    lpMintPda: vaultIx.lpMintKey,
-  };
-}
-
-export function getDynamicVault(svm: LiteSVM, vault: PublicKey): DynamicVault {
-  const program = createVaultProgram();
-  const account = svm.getAccount(vault)!;
-  return program.coder.accounts.decode("Vault", Buffer.from(account.data));
-}
-
-export async function createDammConfig(
-  svm: LiteSVM,
-  payer: Keypair,
-  poolCreatorAuthority: PublicKey
-): Promise<PublicKey> {
-  const program = createDammProgram();
-  const params = {
-    tradeFeeNumerator: new BN(250),
-    protocolTradeFeeNumerator: new BN(10),
-    activationDuration: new BN(0),
-    vaultConfigKey: PublicKey.default,
-    poolCreatorAuthority: poolCreatorAuthority,
-    partnerFeeNumerator: new BN(0),
-    activationType: 0, //slot
-    index: new BN(1),
-  };
-  const [config] = PublicKey.findProgramAddressSync(
-    [Buffer.from("config"), params.index.toBuffer("le", 8)],
-    DAMM_PROGRAM_ID
-  );
-
-  const account = svm.getAccount(config);
-  if (account) {
-    return config;
-  }
-
-  const transaction = await program.methods
-    .createConfig(params)
-    .accounts({
-      config,
-      admin: payer.publicKey,
-    })
-    .transaction();
-
-  transaction.recentBlockhash = svm.latestBlockhash();
-  transaction.sign(payer);
-  svm.sendTransaction(transaction);
-
-  return config;
-}
-
 export enum DammV2OperatorPermission {
   CreateConfigKey, // 0
   RemoveConfigKey, // 1
@@ -601,35 +464,6 @@ export async function createDammV2DynamicConfig(
   svm.sendTransaction(transaction);
 
   return config;
-}
-
-export async function createLockEscrowIx(
-  svm: LiteSVM,
-  payer: Keypair,
-  pool: PublicKey,
-  lpMint: PublicKey,
-  escrowOwner: PublicKey,
-  lockEscrowKey: PublicKey
-): Promise<PublicKey> {
-  const program = createDammProgram();
-
-  const transaction = await program.methods
-    .createLockEscrow()
-    .accountsPartial({
-      pool,
-      lpMint,
-      owner: escrowOwner,
-      lockEscrow: lockEscrowKey,
-      systemProgram: SystemProgram.programId,
-      payer: payer.publicKey,
-    })
-    .transaction();
-
-  transaction.recentBlockhash = svm.latestBlockhash();
-  transaction.sign(payer);
-  svm.sendTransaction(transaction);
-
-  return lockEscrowKey;
 }
 
 export function getOrCreateAta(
@@ -821,28 +655,4 @@ export async function dammV2Migration(
   };
 
   await migrateToDammV2(svm, program, migrationParams);
-}
-
-export async function dammMigration(
-  svm: LiteSVM,
-  admin: Keypair,
-  poolCreator: Keypair,
-  program: VirtualCurveProgram,
-  virtualPool: PublicKey,
-  config: PublicKey
-) {
-  const poolAuthority = derivePoolAuthority();
-  const dammConfig = await createDammConfig(svm, admin, poolAuthority);
-  const migrationParams: MigrateMeteoraParams = {
-    payer: poolCreator,
-    virtualPool,
-    dammConfig,
-  };
-  await createMeteoraMetadata(svm, program, {
-    payer: admin,
-    virtualPool,
-    config,
-  });
-
-  await migrateToMeteoraDamm(svm, program, migrationParams);
 }

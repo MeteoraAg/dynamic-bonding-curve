@@ -24,7 +24,7 @@ use crate::{
         liquidity_distribution::{get_base_token_for_swap, LiquidityDistributionParameters},
         swap::TradeDirection,
     },
-    safe_math::{SafeCast, SafeMath},
+    safe_math::SafeMath,
     u128x128_math::Rounding,
     utils_math::{safe_mul_div_cast_u128, safe_mul_div_cast_u64},
     LockedVestingParams, MigratedPoolMarketCapFeeSchedulerParams, MigrationFee, PoolError,
@@ -1413,32 +1413,9 @@ pub struct PartnerAndCreatorSplitFee {
     pub creator_fee: u64,
 }
 
-// damm v1 dont has vesting
-pub struct LiquidityDistributionDammv1 {
-    pub partner_locked_liquidity: u64,
-    pub partner_liquidity: u64,
-    pub creator_locked_liquidity: u64,
-    pub creator_liquidity: u64,
-}
-
 pub struct LiquidityDistribution {
     pub partner: LiquidityDistributionItem,
     pub creator: LiquidityDistributionItem,
-}
-
-impl LiquidityDistribution {
-    pub fn to_liquidity_distribution_damm_v1(&self) -> Result<LiquidityDistributionDammv1> {
-        let partner_locked_liquidity = self.partner.permanent_locked_liquidity.safe_cast()?;
-        let partner_liquidity = self.partner.unlocked_liquidity.safe_cast()?;
-        let creator_locked_liquidity = self.creator.permanent_locked_liquidity.safe_cast()?;
-        let creator_liquidity = self.creator.unlocked_liquidity.safe_cast()?;
-        Ok(LiquidityDistributionDammv1 {
-            partner_locked_liquidity,
-            partner_liquidity,
-            creator_locked_liquidity,
-            creator_liquidity,
-        })
-    }
 }
 
 pub struct LiquidityDistributionItem {

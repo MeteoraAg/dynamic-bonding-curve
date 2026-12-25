@@ -68,7 +68,7 @@ pub mod dynamic_bonding_curve {
     )]
     #[access_control(is_valid_operator_role(&ctx.accounts.operator, ctx.accounts.signer.key, OperatorPermission::CreateTokenBadge))]
     pub fn create_token_badge(ctx: Context<CreateTokenBadgeCtx>) -> Result<()> {
-        instructions::handle_create_token_badge(ctx)
+        err!(PoolError::DeprecatedEndpoint)
     }
 
     #[access_control(is_valid_operator_role(&ctx.accounts.operator, ctx.accounts.signer.key, OperatorPermission::CloseTokenBadge))]
@@ -326,17 +326,25 @@ pub mod dynamic_bonding_curve {
     }
 
     /// Accepts: VirtualPool only.
+    #[deprecated(
+        since = "0.2.4",
+        note = "Replaced by the operator endpoint migrate_meteora_damm_to_damm_v2"
+    )]
     pub fn migrate_meteora_damm<'info>(
-        ctx: Context<'info, MigrateMeteoraDammCtx<'info>>,
+        _ctx: Context<'info, MigrateMeteoraDammCtx<'info>>,
     ) -> Result<()> {
-        instructions::handle_migrate_meteora_damm(ctx)
+        err!(PoolError::DeprecatedEndpoint)
     }
 
     /// Accepts: VirtualPool only.
+    #[deprecated(
+        since = "0.2.4",
+        note = "No replacement. DAMM v1 no longer allows locking LP"
+    )]
     pub fn migrate_meteora_damm_lock_lp_token<'info>(
-        ctx: Context<'info, MigrateMeteoraDammLockLpTokenCtx<'info>>,
+        _ctx: Context<'info, MigrateMeteoraDammLockLpTokenCtx<'info>>,
     ) -> Result<()> {
-        instructions::handle_migrate_meteora_damm_lock_lp_token(ctx)
+        err!(PoolError::DeprecatedEndpoint)
     }
 
     /// Accepts: VirtualPool only.

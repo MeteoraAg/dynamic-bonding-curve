@@ -12,28 +12,34 @@ import {
   Transaction,
   TransactionInstruction,
 } from "@solana/web3.js";
-import { LiteSVM } from "../../utils/litesvmCompat";
 import {
-  createLockEscrowIx,
-  createVaultIfNotExists,
-  DAMM_PROGRAM_ID,
   deriveDammPoolAddress,
+  deriveLockEscrowAddress,
   deriveLpMintAddress,
   deriveMetadataAccount,
   deriveMigrationMetadataAddress,
   derivePoolAuthority,
   deriveProtocolFeeAddress,
   deriveVaultLPAddress,
-  getConfig,
-  getMeteoraDammMigrationMetadata,
+  getVaultPdas,
+} from "../../utils/accounts";
+import {
   getOrCreateAssociatedTokenAccount,
   getTokenAccount,
-  getVirtualPool,
-  METAPLEX_PROGRAM_ID,
   sendTransactionMaybeThrow,
+} from "../../utils/common";
+import {
+  DAMM_PROGRAM_ID,
+  METAPLEX_PROGRAM_ID,
   VAULT_PROGRAM_ID,
-  VirtualCurveProgram,
-} from "../../utils";
+} from "../../utils/constants";
+import {
+  getConfig,
+  getMeteoraDammMigrationMetadata,
+  getVirtualPool,
+} from "../../utils/fetcher";
+import { LiteSVM } from "../../utils/litesvmCompat";
+import { VirtualCurveProgram } from "../../utils/types";
 import { deriveEventAuthority, readIxData } from "../utils";
 
 export type CreateMeteoraMetadata = {
@@ -81,7 +87,7 @@ export async function migrateToMeteoraDamm(
   svm: LiteSVM,
   program: VirtualCurveProgram,
   params: MigrateMeteoraParams
-): Promise<any> {
+): Promise<void> {
   const { payer, virtualPool, dammConfig } = params;
   const virtualPoolState = getVirtualPool(svm, program, virtualPool);
   const quoteMintInfo = getTokenAccount(svm, virtualPoolState.quoteVault);
@@ -108,12 +114,12 @@ export async function migrateToMeteoraDamm(
     vaultPda: aVault,
     tokenVaultPda: aTokenVault,
     lpMintPda: aVaultLpMint,
-  } = await createVaultIfNotExists(svm, virtualPoolState.baseMint, payer);
+  } = getVaultPdas(virtualPoolState.baseMint);
   const {
     vaultPda: bVault,
     tokenVaultPda: bTokenVault,
     lpMintPda: bVaultLpMint,
-  } = await createVaultIfNotExists(svm, quoteMintInfo.mint, payer);
+  } = getVaultPdas(quoteMintInfo.mint);
 
   const aVaultLp = deriveVaultLPAddress(aVault, dammPool);
   const bVaultLp = deriveVaultLPAddress(bVault, dammPool);
@@ -183,188 +189,42 @@ export async function migrateToMeteoraDamm(
   sendTransactionMaybeThrow(svm, tx, [payer]);
 }
 
-export type LockLPDammForCreatorParams = {
+export type LockLpDammParams = {
   payer: Keypair;
   virtualPool: PublicKey;
-  dammConfig: PublicKey;
+  dammPool: PublicKey;
+  owner: PublicKey;
 };
 
-export async function lockLpForCreatorDamm(
+export async function lockLpDamm(
   svm: LiteSVM,
   program: VirtualCurveProgram,
-  params: LockLPDammForCreatorParams
-): Promise<PublicKey> {
-  const { payer, virtualPool, dammConfig } = params;
+  params: LockLpDammParams
+): Promise<void> {
+  const { payer, virtualPool, dammPool, owner } = params;
   const virtualPoolState = getVirtualPool(svm, program, virtualPool);
-  const quoteMintInfo = getTokenAccount(svm, virtualPoolState.quoteVault);
-  const dammPool = deriveDammPoolAddress(
-    dammConfig,
-    virtualPoolState.baseMint,
-    quoteMintInfo.mint
-  );
+  const { quoteMint } = getConfig(svm, program, virtualPoolState.config);
   const poolAuthority = derivePoolAuthority();
   const migrationMetadata = deriveMigrationMetadataAddress(virtualPool);
-
-  const [
-    { vaultPda: aVault, tokenVaultPda: aTokenVault, lpMintPda: aVaultLpMint },
-    { vaultPda: bVault, tokenVaultPda: bTokenVault, lpMintPda: bVaultLpMint },
-  ] = await Promise.all([
-    createVaultIfNotExists(svm, virtualPoolState.baseMint, payer),
-    createVaultIfNotExists(svm, quoteMintInfo.mint, payer),
-  ]);
-
-  const [aVaultLp, bVaultLp] = [
-    deriveVaultLPAddress(aVault, dammPool),
-    deriveVaultLPAddress(bVault, dammPool),
-  ];
-
-  const lpMint = deriveLpMintAddress(dammPool);
-  const lockEscrowKey = PublicKey.findProgramAddressSync(
-    [
-      Buffer.from("lock_escrow"),
-      dammPool.toBuffer(),
-      virtualPoolState.creator.toBuffer(),
-    ],
-    DAMM_PROGRAM_ID
-  )[0];
-
-  const lockEscrowData = svm.getAccount(lockEscrowKey);
-  if (!lockEscrowData) {
-    await createLockEscrowIx(
-      svm,
-      payer,
-      dammPool,
-      lpMint,
-      virtualPoolState.creator,
-      lockEscrowKey
-    );
-  }
-
-  const preInstructions: TransactionInstruction[] = [];
-  const { ata: escrowVault, ix: createEscrowVaultIx } =
-    getOrCreateAssociatedTokenAccount(
-      svm,
-      payer,
-      lpMint,
-      lockEscrowKey,
-      TOKEN_PROGRAM_ID
-    );
-  createEscrowVaultIx && preInstructions.push(createEscrowVaultIx);
-
-  const sourceTokens = getAssociatedTokenAddressSync(
-    lpMint,
-    poolAuthority,
-    true,
-    TOKEN_PROGRAM_ID,
-    ASSOCIATED_TOKEN_PROGRAM_ID
-  );
-
-  const eventAuthority = deriveEventAuthority(program);
-
-  const ix = new TransactionInstruction({
-    programId: program.programId,
-    keys: [
-      { pubkey: virtualPool, isSigner: false, isWritable: true },
-      { pubkey: migrationMetadata, isSigner: false, isWritable: true },
-      { pubkey: poolAuthority, isSigner: false, isWritable: true },
-      { pubkey: dammPool, isSigner: false, isWritable: true },
-      { pubkey: lpMint, isSigner: false, isWritable: true },
-      { pubkey: lockEscrowKey, isSigner: false, isWritable: true },
-      { pubkey: virtualPoolState.creator, isSigner: false, isWritable: false },
-      { pubkey: sourceTokens, isSigner: false, isWritable: true },
-      { pubkey: escrowVault, isSigner: false, isWritable: true },
-      { pubkey: DAMM_PROGRAM_ID, isSigner: false, isWritable: false },
-      { pubkey: aVault, isSigner: false, isWritable: false },
-      { pubkey: bVault, isSigner: false, isWritable: false },
-      { pubkey: aVaultLp, isSigner: false, isWritable: false },
-      { pubkey: bVaultLp, isSigner: false, isWritable: false },
-      { pubkey: aVaultLpMint, isSigner: false, isWritable: false },
-      { pubkey: bVaultLpMint, isSigner: false, isWritable: false },
-      { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
-      { pubkey: eventAuthority, isSigner: false, isWritable: false },
-      { pubkey: program.programId, isSigner: false, isWritable: false },
-    ],
-    data: await readIxData("migrateMeteoraDammLockLpToken"),
-  });
-
-  const tx = new Transaction().add(...preInstructions, ix);
-  sendTransactionMaybeThrow(svm, tx, [payer]);
-
-  return lockEscrowKey;
-}
-
-export type LockLPDammForPartnerParams = LockLPDammForCreatorParams;
-
-export async function lockLpForPartnerDamm(
-  svm: LiteSVM,
-  program: VirtualCurveProgram,
-  params: LockLPDammForPartnerParams
-): Promise<PublicKey> {
-  const { payer, virtualPool, dammConfig } = params;
-  const virtualPoolState = getVirtualPool(svm, program, virtualPool);
-  const quoteMintInfo = getTokenAccount(svm, virtualPoolState.quoteVault);
-  const dammPool = deriveDammPoolAddress(
-    dammConfig,
-    virtualPoolState.baseMint,
-    quoteMintInfo.mint
-  );
-  const poolAuthority = derivePoolAuthority();
-  const migrationMetadata = deriveMigrationMetadataAddress(virtualPool);
-  const metaState = getMeteoraDammMigrationMetadata(
+  const { lpMint } = getMeteoraDammMigrationMetadata(
     svm,
     program,
     migrationMetadata
   );
-  const partner = metaState.partner;
 
-  const [
-    { vaultPda: aVault, tokenVaultPda: aTokenVault, lpMintPda: aVaultLpMint },
-    { vaultPda: bVault, tokenVaultPda: bTokenVault, lpMintPda: bVaultLpMint },
-  ] = await Promise.all([
-    createVaultIfNotExists(svm, virtualPoolState.baseMint, payer),
-    createVaultIfNotExists(svm, quoteMintInfo.mint, payer),
-  ]);
+  const { vaultPda: aVault, lpMintPda: aVaultLpMint } = getVaultPdas(
+    virtualPoolState.baseMint
+  );
+  const { vaultPda: bVault, lpMintPda: bVaultLpMint } = getVaultPdas(quoteMint);
+  const aVaultLp = deriveVaultLPAddress(aVault, dammPool);
+  const bVaultLp = deriveVaultLPAddress(bVault, dammPool);
 
-  const [aVaultLp, bVaultLp] = [
-    deriveVaultLPAddress(aVault, dammPool),
-    deriveVaultLPAddress(bVault, dammPool),
-  ];
-
-  const lpMint = deriveLpMintAddress(dammPool);
-
-  const lockEscrowKey = PublicKey.findProgramAddressSync(
-    [Buffer.from("lock_escrow"), dammPool.toBuffer(), partner.toBuffer()],
-    DAMM_PROGRAM_ID
-  )[0];
-
-  if (!svm.getAccount(lockEscrowKey)) {
-    await createLockEscrowIx(
-      svm,
-      payer,
-      dammPool,
-      lpMint,
-      partner,
-      lockEscrowKey
-    );
-  }
-
-  const preInstructions: TransactionInstruction[] = [];
-  const { ata: escrowVault, ix: createEscrowVaultIx } =
-    getOrCreateAssociatedTokenAccount(
-      svm,
-      payer,
-      lpMint,
-      lockEscrowKey,
-      TOKEN_PROGRAM_ID
-    );
-  if (createEscrowVaultIx) preInstructions.push(createEscrowVaultIx);
-
+  const lockEscrow = deriveLockEscrowAddress(dammPool, owner);
+  const escrowVault = getAssociatedTokenAddressSync(lpMint, lockEscrow, true);
   const sourceTokens = getAssociatedTokenAddressSync(
     lpMint,
     poolAuthority,
-    true,
-    TOKEN_PROGRAM_ID,
-    ASSOCIATED_TOKEN_PROGRAM_ID
+    true
   );
 
   const eventAuthority = deriveEventAuthority(program);
@@ -377,8 +237,8 @@ export async function lockLpForPartnerDamm(
       { pubkey: poolAuthority, isSigner: false, isWritable: true },
       { pubkey: dammPool, isSigner: false, isWritable: true },
       { pubkey: lpMint, isSigner: false, isWritable: false },
-      { pubkey: lockEscrowKey, isSigner: false, isWritable: true },
-      { pubkey: partner, isSigner: false, isWritable: false },
+      { pubkey: lockEscrow, isSigner: false, isWritable: true },
+      { pubkey: owner, isSigner: false, isWritable: false },
       { pubkey: sourceTokens, isSigner: false, isWritable: true },
       { pubkey: escrowVault, isSigner: false, isWritable: true },
       { pubkey: DAMM_PROGRAM_ID, isSigner: false, isWritable: false },
@@ -395,28 +255,30 @@ export async function lockLpForPartnerDamm(
     data: await readIxData("migrateMeteoraDammLockLpToken"),
   });
 
-  const tx = new Transaction().add(...preInstructions, ix);
+  const tx = new Transaction().add(ix);
   sendTransactionMaybeThrow(svm, tx, [payer]);
-
-  return lockEscrowKey;
 }
+
+export type ClaimLpDammParams = {
+  payer: Keypair;
+  virtualPool: PublicKey;
+};
 
 export async function partnerClaimLpDamm(
   svm: LiteSVM,
   program: VirtualCurveProgram,
-  params: LockLPDammForPartnerParams
+  params: ClaimLpDammParams
 ): Promise<void> {
-  const { payer, virtualPool, dammConfig } = params;
+  const { payer, virtualPool } = params;
   const virtualPoolState = getVirtualPool(svm, program, virtualPool);
   const configState = getConfig(svm, program, virtualPoolState.config);
-  const dammPool = deriveDammPoolAddress(
-    dammConfig,
-    virtualPoolState.baseMint,
-    configState.quoteMint
-  );
   const poolAuthority = derivePoolAuthority();
   const migrationMetadata = deriveMigrationMetadataAddress(virtualPool);
-  const lpMint = deriveLpMintAddress(dammPool);
+  const { lpMint } = getMeteoraDammMigrationMetadata(
+    svm,
+    program,
+    migrationMetadata
+  );
 
   const preInstructions: TransactionInstruction[] = [];
   const { ata: destinationToken, ix: createDestinationTokenIx } =
@@ -464,19 +326,17 @@ export async function partnerClaimLpDamm(
 export async function creatorClaimLpDamm(
   svm: LiteSVM,
   program: VirtualCurveProgram,
-  params: LockLPDammForPartnerParams
+  params: ClaimLpDammParams
 ): Promise<void> {
-  const { payer, virtualPool, dammConfig } = params;
+  const { payer, virtualPool } = params;
   const virtualPoolState = getVirtualPool(svm, program, virtualPool);
-  const configState = getConfig(svm, program, virtualPoolState.config);
-  const dammPool = deriveDammPoolAddress(
-    dammConfig,
-    virtualPoolState.baseMint,
-    configState.quoteMint
-  );
   const poolAuthority = derivePoolAuthority();
   const migrationMetadata = deriveMigrationMetadataAddress(virtualPool);
-  const lpMint = deriveLpMintAddress(dammPool);
+  const { lpMint } = getMeteoraDammMigrationMetadata(
+    svm,
+    program,
+    migrationMetadata
+  );
 
   const preInstructions: TransactionInstruction[] = [];
   const { ata: destinationToken, ix: createDestinationTokenIx } =

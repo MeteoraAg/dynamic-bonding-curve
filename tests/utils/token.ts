@@ -325,6 +325,18 @@ export function getTokenAccount(svm: LiteSVM, key: PublicKey) {
   return tokenAccountState;
 }
 
+// Balance of the owner's associated token account, or 0 when that account does not exist
+export function getTokenBalance(
+  svm: LiteSVM,
+  mint: PublicKey,
+  owner: PublicKey
+): bigint {
+  const tokenAccount = getAssociatedTokenAddressSync(mint, owner, true);
+  return svm.getAccount(tokenAccount)
+    ? getTokenAccount(svm, tokenAccount).amount
+    : BigInt(0);
+}
+
 export async function getExtraAccountMetasForTransferHook(
   svm: LiteSVM,
   mint: PublicKey

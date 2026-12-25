@@ -197,6 +197,16 @@ export function deriveLpMintAddress(pool: PublicKey) {
   )[0];
 }
 
+export function deriveLockEscrowAddress(
+  pool: PublicKey,
+  owner: PublicKey
+): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [Buffer.from("lock_escrow"), pool.toBuffer(), owner.toBuffer()],
+    DAMM_PROGRAM_ID
+  )[0];
+}
+
 export function deriveVaultLPAddress(
   vault: PublicKey,
   pool: PublicKey
