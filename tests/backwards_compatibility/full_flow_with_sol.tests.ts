@@ -1,20 +1,22 @@
 import { NATIVE_MINT } from "@solana/spl-token";
 import { Keypair, PublicKey } from "@solana/web3.js";
+import { BN } from "bn.js";
 import { expect } from "chai";
-import { LiteSVM } from "../utils/litesvmCompat";
-import { SwapMode } from "../instructions";
+import { SwapMode } from "../instructions/userInstructions";
 import {
-  createDammConfig,
   createVirtualCurveProgram,
-  derivePoolAuthority,
   expectThrowsAsync,
-  generateAndFund,
   getDbcProgramErrorCodeHexString,
   getMint,
+} from "../utils/common";
+import {
   setDeprecatedMeteoraDammConfig,
-  startSvm,
-} from "../utils";
+  setMigratedMeteoraDammPool,
+} from "../utils/deprecatedMeteoraDamm";
 import { getVirtualPool } from "../utils/fetcher";
+import { LiteSVM } from "../utils/litesvmCompat";
+import { generateAndFund, startSvm } from "../utils/svm";
+import { getTokenBalance } from "../utils/token";
 import { Pool, VirtualCurveProgram } from "../utils/types";
 import {
   creatorWithdrawSurplus,
@@ -23,10 +25,6 @@ import {
 import {
   createMeteoraMetadata,
   creatorClaimLpDamm,
-  lockLpForCreatorDamm,
-  lockLpForPartnerDamm,
-  MigrateMeteoraParams,
-  migrateToMeteoraDamm,
   partnerClaimLpDamm,
 } from "./instructions/meteoraMigration";
 import {
@@ -43,6 +41,14 @@ import {
   Swap2Params,
 } from "./instructions/userInstructions";
 
+// All amounts differ, so that a claim of the wrong share gives a wrong balance
+const LP_AMOUNTS = {
+  partnerLockedLiquidity: new BN(55_000),
+  partnerLiquidity: new BN(20_000),
+  creatorLockedLiquidity: new BN(5_000),
+  creatorLiquidity: new BN(10_000),
+};
+
 describe("Backwards compatibility - DAMM full flow", () => {
   let svm: LiteSVM;
   let admin: Keypair;
@@ -54,7 +60,6 @@ describe("Backwards compatibility - DAMM full flow", () => {
   let config: PublicKey;
   let virtualPool: PublicKey;
   let virtualPoolState: Pool;
-  let dammConfig: PublicKey;
 
   before(async () => {
     svm = startSvm();
@@ -127,90 +132,77 @@ describe("Backwards compatibility - DAMM full flow", () => {
     });
   });
 
-  it("migrateMeteoraDamm", async () => {
-    const poolAuthority = derivePoolAuthority();
+  describe("pool that already migrated and locked its LP", () => {
+    let lpMint: PublicKey;
 
-    dammConfig = await createDammConfig(svm, admin, poolAuthority);
-    const migrationParams: MigrateMeteoraParams = {
-      payer: admin,
-      virtualPool,
-      dammConfig,
-    };
-
-    await migrateToMeteoraDamm(svm, program, migrationParams);
-
-    // validate mint authority
-    const baseMintData = getMint(svm, virtualPoolState.baseMint);
-    expect(baseMintData.mintAuthorityOption).eq(0);
-  });
-
-  it("migrateMeteoraDammLockLpToken - partner", async () => {
-    await lockLpForPartnerDamm(svm, program, {
-      payer: partner,
-      dammConfig,
-      virtualPool,
+    before(async () => {
+      lpMint = await setMigratedMeteoraDammPool(
+        svm,
+        program,
+        admin,
+        virtualPool,
+        { ...LP_AMOUNTS, partnerLockedStatus: 1, creatorLockedStatus: 1 }
+      );
     });
-  });
 
-  it("migrateMeteoraDammLockLpToken - creator", async () => {
-    await lockLpForCreatorDamm(svm, program, {
-      payer: poolCreator,
-      dammConfig,
-      virtualPool,
+    it("partnerWithdrawSurplus", async () => {
+      await partnerWithdrawSurplus(svm, program, {
+        feeClaimer: partner,
+        virtualPool,
+      });
     });
-  });
 
-  it("partnerWithdrawSurplus", async () => {
-    await partnerWithdrawSurplus(svm, program, {
-      feeClaimer: partner,
-      virtualPool,
+    it("creatorWithdrawSurplus", async () => {
+      await creatorWithdrawSurplus(svm, program, {
+        creator: poolCreator,
+        virtualPool,
+      });
     });
-  });
 
-  it("creatorWithdrawSurplus", async () => {
-    await creatorWithdrawSurplus(svm, program, {
-      creator: poolCreator,
-      virtualPool,
+    it("claimTradingFee", async () => {
+      const claimTradingFeeParams: ClaimTradeFeeParams = {
+        feeClaimer: partner,
+        pool: virtualPool,
+      };
+      await claimTradingFee(svm, program, claimTradingFeeParams);
     });
-  });
 
-  it("claimTradingFee", async () => {
-    const claimTradingFeeParams: ClaimTradeFeeParams = {
-      feeClaimer: partner,
-      pool: virtualPool,
-    };
-    await claimTradingFee(svm, program, claimTradingFeeParams);
-  });
+    it("migrateMeteoraDammClaimLpToken - partner", async () => {
+      await partnerClaimLpDamm(svm, program, { payer: partner, virtualPool });
 
-  it("migrateMeteoraDammClaimLpToken - partner", async () => {
-    await partnerClaimLpDamm(svm, program, {
-      payer: partner,
-      dammConfig,
-      virtualPool,
+      expect(getTokenBalance(svm, lpMint, partner.publicKey)).eq(
+        BigInt(20_000)
+      );
     });
-  });
 
-  it("migrateMeteoraDammClaimLpToken - creator", async () => {
-    await creatorClaimLpDamm(svm, program, {
-      payer: poolCreator,
-      dammConfig,
-      virtualPool,
+    it("migrateMeteoraDammClaimLpToken - creator", async () => {
+      await creatorClaimLpDamm(svm, program, {
+        payer: poolCreator,
+        virtualPool,
+      });
+
+      expect(getTokenBalance(svm, lpMint, poolCreator.publicKey)).eq(
+        BigInt(10_000)
+      );
     });
-  });
 
-  it("unauthorize transfer pool creator", async () => {
-    const errorCodeUnauthorized =
-      getDbcProgramErrorCodeHexString("Unauthorized");
-    const newCreator = Keypair.generate().publicKey;
+    it("unauthorize transfer pool creator", async () => {
+      const errorCodeUnauthorized =
+        getDbcProgramErrorCodeHexString("Unauthorized");
+      const newCreator = Keypair.generate().publicKey;
 
-    // unauthorized pool creator claim trading fee
-    expectThrowsAsync(async () => {
-      await transferCreator(svm, program, virtualPool, partner, newCreator);
-    }, errorCodeUnauthorized);
-  });
+      await expectThrowsAsync(async () => {
+        await transferCreator(svm, program, virtualPool, partner, newCreator);
+      }, errorCodeUnauthorized);
+    });
 
-  it("transferPoolCreator", async () => {
-    const newCreator = Keypair.generate().publicKey;
-    await transferCreator(svm, program, virtualPool, poolCreator, newCreator);
+    it("transferPoolCreator", async () => {
+      const newCreator = Keypair.generate().publicKey;
+      await transferCreator(svm, program, virtualPool, poolCreator, newCreator);
+
+      expect(getVirtualPool(svm, program, virtualPool).creator.toString()).eq(
+        newCreator.toString()
+      );
+    });
   });
 });

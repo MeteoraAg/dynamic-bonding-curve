@@ -4,6 +4,7 @@ import {
   lamports as toLamports,
   type Address,
   type EncodedAccount,
+  type Transaction as KitTransaction,
 } from "@solana/kit";
 import {
   AccountInfo,
@@ -88,6 +89,14 @@ export class LiteSVM {
     tx: Transaction | VersionedTransaction
   ): TransactionMetadata | FailedTransactionMetadata {
     return this.inner.sendTransaction(toKitTransaction(tx));
+  }
+
+  // Sends a transaction built with `@solana/kit`, e.g. a v1 transaction, which `@solana/web3.js`
+  // can't serialize
+  sendKitTransaction(
+    tx: KitTransaction
+  ): TransactionMetadata | FailedTransactionMetadata {
+    return this.inner.sendTransaction(tx);
   }
 
   simulateTransaction(

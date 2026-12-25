@@ -276,3 +276,11 @@ pub struct EvtRevokeTransferHook {
     pub operator: Pubkey,
     pub transfer_hook_program: Pubkey,
 }
+
+#[event]
+pub struct EvtMigrateMeteoraDammToDammV2 {
+    pub virtual_pool: Pubkey,
+    pub config: Pubkey,
+    pub damm_v2_pool: Pubkey,
+    pub operator: Pubkey,
+}

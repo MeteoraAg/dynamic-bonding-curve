@@ -1,9 +1,4 @@
-use crate::{
-    const_pda,
-    cpi_checker::cpi_with_account_lamport_and_owner_checking,
-    state::{MigrationProgress, VirtualPool},
-    *,
-};
+use crate::{const_pda, state::VirtualPool, *};
 use anchor_spl::token::{Token, TokenAccount};
 use dynamic_amm::accounts::LockEscrow;
 
@@ -71,65 +66,4 @@ pub struct MigrateMeteoraDammLockLpTokenCtx<'info> {
 
     /// token_program
     pub token_program: Program<'info, Token>,
-}
-
-impl<'info> MigrateMeteoraDammLockLpTokenCtx<'info> {
-    fn lock(&self, bump: u8, max_amount: u64) -> Result<()> {
-        let pool_authority_seeds = pool_authority_seeds!(bump);
-
-        cpi_with_account_lamport_and_owner_checking(
-            || {
-                dynamic_amm::cpi::lock(
-                    CpiContext::new_with_signer(
-                        self.amm_program.key(),
-                        dynamic_amm::cpi::accounts::Lock {
-                            pool: self.pool.to_account_info(),
-                            lp_mint: self.lp_mint.to_account_info(),
-                            a_vault: self.a_vault.to_account_info(),
-                            b_vault: self.b_vault.to_account_info(),
-                            a_vault_lp_mint: self.a_vault_lp_mint.to_account_info(),
-                            b_vault_lp_mint: self.b_vault_lp_mint.to_account_info(),
-                            a_vault_lp: self.a_vault_lp.to_account_info(),
-                            b_vault_lp: self.b_vault_lp.to_account_info(),
-                            token_program: self.token_program.to_account_info(),
-                            escrow_vault: self.escrow_vault.to_account_info(),
-                            lock_escrow: self.lock_escrow.to_account_info(),
-                            owner: self.pool_authority.to_account_info(),
-                            source_tokens: self.source_tokens.to_account_info(),
-                        },
-                        &[&pool_authority_seeds[..]],
-                    ),
-                    max_amount,
-                )
-            },
-            self.pool_authority.to_account_info(),
-        )?;
-
-        Ok(())
-    }
-}
-pub fn handle_migrate_meteora_damm_lock_lp_token<'info>(
-    ctx: Context<'info, MigrateMeteoraDammLockLpTokenCtx<'info>>,
-) -> Result<()> {
-    let virtual_pool = ctx.accounts.virtual_pool.load()?;
-
-    require!(
-        virtual_pool.get_migration_progress()? == MigrationProgress::CreatedPool,
-        PoolError::NotPermitToDoThisAction
-    );
-
-    let mut migration_metadata = ctx.accounts.migration_metadata.load_mut()?;
-
-    let is_partner = ctx.accounts.owner.key() == migration_metadata.partner;
-    let is_creator = ctx.accounts.owner.key() == virtual_pool.creator;
-
-    let liquidity_token_to_lock = match (is_partner, is_creator) {
-        (true, true) => migration_metadata.lock_as_self_partnered_creator()?,
-        (true, false) => migration_metadata.lock_as_partner()?,
-        (false, true) => migration_metadata.lock_as_creator()?,
-        (false, false) => return Err(PoolError::InvalidOwnerAccount.into()),
-    };
-
-    ctx.accounts
-        .lock(const_pda::pool_authority::BUMP, liquidity_token_to_lock)
 }

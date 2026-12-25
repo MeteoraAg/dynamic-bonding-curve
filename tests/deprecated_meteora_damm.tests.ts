@@ -2,54 +2,55 @@ import { NATIVE_MINT } from "@solana/spl-token";
 import { Keypair, LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
 import { BN } from "bn.js";
 import { expect } from "chai";
-import { LiteSVM } from "./utils/litesvmCompat";
 import {
-  BaseFee,
-  ClaimCreatorTradeFeeParams,
   claimCreatorTradingFee,
-  claimTradingFee,
-  ClaimTradeFeeParams,
-  ConfigParameters,
-  createConfig,
-  CreateConfigParams,
-  createLocker,
-  createPoolWithSplToken,
   creatorWithdrawMigrationFee,
   creatorWithdrawSurplus,
-  partnerWithdrawMigrationFee,
-  partnerWithdrawSurplus,
-  swap,
-  SwapMode,
-  SwapParams,
   transferCreator,
-  withdrawLeftover,
-} from "./instructions";
+} from "./instructions/creatorInstructions";
+import { createLocker } from "./instructions/lockerInstructions";
 import {
   createMeteoraMetadata,
   creatorClaimLpDamm,
-  lockLpForCreatorDamm,
-  lockLpForPartnerDamm,
-  MigrateMeteoraParams,
+  lockLpDamm,
   migrateToMeteoraDamm,
   partnerClaimLpDamm,
 } from "./instructions/meteoraMigration";
 import {
-  createDammConfig,
+  BaseFee,
+  claimTradingFee,
+  ConfigParameters,
+  createConfig,
+  CreateConfigParams,
+  partnerWithdrawMigrationFee,
+  partnerWithdrawSurplus,
+  withdrawLeftover,
+} from "./instructions/partnerInstructions";
+import {
+  createPoolWithSplToken,
+  swap,
+  SwapMode,
+  SwapParams,
+} from "./instructions/userInstructions";
+import { deriveDammPoolAddress, derivePoolAuthority } from "./utils/accounts";
+import {
   createVirtualCurveProgram,
-  derivePoolAuthority,
-  designCurve,
   expectThrowsAsync,
-  generateAndFund,
   getDbcProgramErrorCodeHexString,
-  MAX_SQRT_PRICE,
+} from "./utils/common";
+import { MAX_SQRT_PRICE, MIN_SQRT_PRICE, U64_MAX } from "./utils/constants";
+import { designCurve } from "./utils/create_curve";
+import {
   METEORA_DAMM_MIGRATION_OPTION,
-  MIN_SQRT_PRICE,
   setDeprecatedMeteoraDammConfig,
-  startSvm,
-  U64_MAX,
-} from "./utils";
+  setMeteoraDammConfig,
+  setMeteoraDammLockEscrow,
+  setMigratedMeteoraDammPool,
+} from "./utils/deprecatedMeteoraDamm";
 import { getConfig, getVirtualPool } from "./utils/fetcher";
-import { createToken, mintSplTokenTo } from "./utils/token";
+import { LiteSVM } from "./utils/litesvmCompat";
+import { generateAndFund, startSvm } from "./utils/svm";
+import { createToken, getTokenBalance, mintSplTokenTo } from "./utils/token";
 import { VirtualCurveProgram } from "./utils/types";
 
 const DAMM_V2_MIGRATION_OPTION = 1;
@@ -57,6 +58,8 @@ const DAMM_V2_MIGRATION_OPTION = 1;
 const DEPRECATED_MIGRATION_OPTION = getDbcProgramErrorCodeHexString(
   "DeprecatedMigrationOption"
 );
+const DEPRECATED_ENDPOINT =
+  getDbcProgramErrorCodeHexString("DeprecatedEndpoint");
 const NOT_PERMIT_TO_DO_THIS_ACTION = getDbcProgramErrorCodeHexString(
   "NotPermitToDoThisAction"
 );
@@ -221,8 +224,9 @@ describe("Deprecated meteora damm migration", () => {
   });
 });
 
-// A pool created before the deprecation, against a config that still holds
-// MigrationOption::MeteoraDamm, must be able to run the whole DAMM v1 lifecycle.
+// Pools created before the deprecation still use a config with MigrationOption::MeteoraDamm.
+// They can no longer migrate to DAMM v1. A pool that already migrated must still be able to
+// claim its LP, transfer its creator role, and withdraw its fees.
 // The config is created as DAMM v2 and patched to DAMM v1 after the pool exists,
 // because create_config and initialize_pool now reject DAMM v1.
 describe("Existing meteora damm pool lifecycle", () => {
@@ -245,7 +249,7 @@ describe("Existing meteora damm pool lifecycle", () => {
   const tokenBaseDecimal = 6;
   const tokenQuoteDecimal = 9;
   const creatorTradingFeePercentage = 50;
-  const collectFeeMode = 0; // both tokens, so the pool ends with a surplus
+  const collectFeeMode = 0; // quote token
   const lockedVesting = {
     amountPerPeriod: new BN(123456),
     cliffDurationFromMigrationTime: new BN(0),
@@ -282,8 +286,6 @@ describe("Existing meteora damm pool lifecycle", () => {
       lockedVesting,
       migrationFee
     );
-    // give partner and creator both locked and claimable LP so every
-    // lock and claim instruction has something to do
     instructionParams.partnerLiquidityPercentage = 20;
     instructionParams.creatorLiquidityPercentage = 20;
     instructionParams.partnerPermanentLockedLiquidityPercentage = 55;
@@ -323,7 +325,7 @@ describe("Existing meteora damm pool lifecycle", () => {
   it("Swaps over the curve", async () => {
     const configState = getConfig(svm, program, config);
     const virtualPoolState = getVirtualPool(svm, program, virtualPool);
-    // 20% over the threshold so that a surplus exists after migration
+    // 20% over the threshold so that the buy completes the curve after fees
     const amountIn = configState.migrationQuoteThreshold
       .mul(new BN(6))
       .div(new BN(5));
@@ -366,119 +368,185 @@ describe("Existing meteora damm pool lifecycle", () => {
     });
   });
 
-  it("Migrates to meteora damm", async () => {
-    const poolAuthority = derivePoolAuthority();
-    dammConfig = await createDammConfig(svm, admin, poolAuthority);
-    const migrationParams: MigrateMeteoraParams = {
-      payer: admin,
-      virtualPool,
-      dammConfig,
-    };
-    await migrateToMeteoraDamm(svm, program, migrationParams);
-    expect(getVirtualPool(svm, program, virtualPool).migrationProgress).eq(3);
+  it("Rejects the migration to meteora damm", async () => {
+    dammConfig = await setMeteoraDammConfig(svm, derivePoolAuthority());
+
+    await expectThrowsAsync(
+      () =>
+        migrateToMeteoraDamm(svm, program, {
+          payer: admin,
+          virtualPool,
+          dammConfig,
+        }),
+      DEPRECATED_ENDPOINT
+    );
   });
 
-  it("Rejects transfer pool creator before LP is locked and claimed", async () => {
-    await expectThrowsAsync(async () => {
-      await transferCreator(
+  describe("Pool that already migrated to meteora damm", () => {
+    // All amounts differ, so that a claim of the wrong share gives a wrong balance
+    const lpAmounts = {
+      partnerLockedLiquidity: new BN(55_000),
+      partnerLiquidity: new BN(20_000),
+      creatorLockedLiquidity: new BN(5_000),
+      creatorLiquidity: new BN(10_000),
+    };
+    const lpLocked = { partnerLockedStatus: 1, creatorLockedStatus: 1 };
+    const lpLockedAndClaimed = {
+      ...lpLocked,
+      partnerClaimStatus: 1,
+      creatorClaimStatus: 1,
+    };
+
+    function transferToNewCreator() {
+      return transferCreator(
         svm,
         program,
         virtualPool,
         poolCreator,
         newCreator.publicKey
       );
-    }, NOT_PERMIT_TO_DO_THIS_ACTION);
-  });
+    }
 
-  it("Partner locks LP", async () => {
-    await lockLpForPartnerDamm(svm, program, {
-      payer: admin,
-      dammConfig,
-      virtualPool,
+    async function expectBalanceIncrease(
+      mint: PublicKey,
+      owner: PublicKey,
+      withdraw: () => Promise<unknown>
+    ) {
+      const balanceBefore = getTokenBalance(svm, mint, owner);
+      await withdraw();
+      expect(getTokenBalance(svm, mint, owner) > balanceBefore).to.be.true;
+    }
+
+    it("Rejects locking LP into a lock escrow created before the deprecation", async () => {
+      const lpMint = await setMigratedMeteoraDammPool(
+        svm,
+        program,
+        admin,
+        virtualPool,
+        lpAmounts
+      );
+      const dammPool = deriveDammPoolAddress(
+        dammConfig,
+        getVirtualPool(svm, program, virtualPool).baseMint,
+        quoteMint
+      );
+      await setMeteoraDammLockEscrow(svm, dammPool, lpMint, partner.publicKey);
+
+      await expectThrowsAsync(
+        () =>
+          lockLpDamm(svm, program, {
+            payer: admin,
+            virtualPool,
+            dammPool,
+            owner: partner.publicKey,
+          }),
+        DEPRECATED_ENDPOINT
+      );
     });
-  });
 
-  it("Creator locks LP", async () => {
-    await lockLpForCreatorDamm(svm, program, {
-      payer: admin,
-      dammConfig,
-      virtualPool,
+    const unclaimedLpStates = [
+      { missing: "partner LP is not claimed", flag: "partnerClaimStatus" },
+      { missing: "creator LP is not claimed", flag: "creatorClaimStatus" },
+    ];
+    for (const { missing, flag } of unclaimedLpStates) {
+      it(`Rejects transfer pool creator when only the ${missing}`, async () => {
+        await setMigratedMeteoraDammPool(svm, program, admin, virtualPool, {
+          ...lpAmounts,
+          ...lpLockedAndClaimed,
+          [flag]: 0,
+        });
+
+        await expectThrowsAsync(
+          transferToNewCreator,
+          NOT_PERMIT_TO_DO_THIS_ACTION
+        );
+      });
+    }
+
+    // No LP is locked, as in a pool whose locked shares were not locked before DAMM v1 stopped allowing it
+    it("Partner and creator claim LP", async () => {
+      const lpMint = await setMigratedMeteoraDammPool(
+        svm,
+        program,
+        admin,
+        virtualPool,
+        lpAmounts
+      );
+
+      await partnerClaimLpDamm(svm, program, { payer: partner, virtualPool });
+      await creatorClaimLpDamm(svm, program, {
+        payer: poolCreator,
+        virtualPool,
+      });
+
+      expect(getTokenBalance(svm, lpMint, partner.publicKey)).eq(
+        BigInt(20_000)
+      );
+      expect(getTokenBalance(svm, lpMint, poolCreator.publicKey)).eq(
+        BigInt(10_000)
+      );
     });
-  });
 
-  it("Partner claims LP", async () => {
-    await partnerClaimLpDamm(svm, program, {
-      payer: partner,
-      dammConfig,
-      virtualPool,
+    it("Transfers pool creator after LP is claimed, while the locked LP was never locked", async () => {
+      await transferToNewCreator();
+
+      expect(getVirtualPool(svm, program, virtualPool).creator.toString()).eq(
+        newCreator.publicKey.toString()
+      );
     });
-  });
 
-  it("Creator claims LP", async () => {
-    await creatorClaimLpDamm(svm, program, {
-      payer: poolCreator,
-      dammConfig,
-      virtualPool,
+    it("Partner and new creator claim trading fees", async () => {
+      await expectBalanceIncrease(quoteMint, partner.publicKey, () =>
+        claimTradingFee(svm, program, {
+          feeClaimer: partner,
+          pool: virtualPool,
+          maxBaseAmount: U64_MAX,
+          maxQuoteAmount: U64_MAX,
+        })
+      );
+      await expectBalanceIncrease(quoteMint, newCreator.publicKey, () =>
+        claimCreatorTradingFee(svm, program, {
+          creator: newCreator,
+          pool: virtualPool,
+          maxBaseAmount: U64_MAX,
+          maxQuoteAmount: U64_MAX,
+        })
+      );
     });
-  });
 
-  it("Transfers pool creator after LP is locked and claimed", async () => {
-    await transferCreator(
-      svm,
-      program,
-      virtualPool,
-      poolCreator,
-      newCreator.publicKey
-    );
-    expect(getVirtualPool(svm, program, virtualPool).creator.toString()).eq(
-      newCreator.publicKey.toString()
-    );
-  });
+    // The buy stops exactly at the migration threshold, so the surplus amount is 0
+    it("Partner and new creator withdraw surplus", async () => {
+      await partnerWithdrawSurplus(svm, program, {
+        feeClaimer: partner,
+        virtualPool,
+      });
+      await creatorWithdrawSurplus(svm, program, {
+        creator: newCreator,
+        virtualPool,
+      });
 
-  it("Partner and new creator claim trading fees", async () => {
-    const partnerParams: ClaimTradeFeeParams = {
-      feeClaimer: partner,
-      pool: virtualPool,
-      maxBaseAmount: new BN(U64_MAX),
-      maxQuoteAmount: new BN(U64_MAX),
-    };
-    await claimTradingFee(svm, program, partnerParams);
-
-    const creatorParams: ClaimCreatorTradeFeeParams = {
-      creator: newCreator,
-      pool: virtualPool,
-      maxBaseAmount: new BN(U64_MAX),
-      maxQuoteAmount: new BN(U64_MAX),
-    };
-    await claimCreatorTradingFee(svm, program, creatorParams);
-  });
-
-  it("Partner and new creator withdraw surplus", async () => {
-    await partnerWithdrawSurplus(svm, program, {
-      feeClaimer: partner,
-      virtualPool,
+      const virtualPoolState = getVirtualPool(svm, program, virtualPool);
+      expect(virtualPoolState.isPartnerWithdrawSurplus).eq(1);
+      expect(virtualPoolState.isCreatorWithdrawSurplus).eq(1);
     });
-    await creatorWithdrawSurplus(svm, program, {
-      creator: newCreator,
-      virtualPool,
-    });
-  });
 
-  it("Partner and new creator withdraw migration fee", async () => {
-    await partnerWithdrawMigrationFee(svm, program, {
-      partner,
-      virtualPool,
+    it("Partner and new creator withdraw migration fee", async () => {
+      await expectBalanceIncrease(quoteMint, partner.publicKey, () =>
+        partnerWithdrawMigrationFee(svm, program, { partner, virtualPool })
+      );
+      await expectBalanceIncrease(quoteMint, newCreator.publicKey, () =>
+        creatorWithdrawMigrationFee(svm, program, {
+          creator: newCreator,
+          virtualPool,
+        })
+      );
     });
-    await creatorWithdrawMigrationFee(svm, program, {
-      creator: newCreator,
-      virtualPool,
-    });
-  });
 
-  it("Withdraws leftover", async () => {
-    await withdrawLeftover(svm, program, {
-      payer: admin,
-      virtualPool,
+    it("Withdraws leftover", async () => {
+      const { baseMint } = getVirtualPool(svm, program, virtualPool);
+      await expectBalanceIncrease(baseMint, partner.publicKey, () =>
+        withdrawLeftover(svm, program, { payer: admin, virtualPool })
+      );
     });
   });
 });

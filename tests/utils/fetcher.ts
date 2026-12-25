@@ -1,4 +1,3 @@
-import { Program } from "@anchor-lang/core";
 import { PublicKey } from "@solana/web3.js";
 import { LiteSVM } from "./litesvmCompat";
 import {
@@ -6,13 +5,11 @@ import {
   createDammV2Program,
   createVaultProgram,
 } from "./common";
-import { DynamicAmm } from "./idl/dynamic_amm";
 import {
   ClaimFeeOperator,
   DammV1Pool,
   DammV2Pool,
   DynamicVault,
-  LockEscrow,
   MeteoraDammMigrationMetadata,
   PartnerMetadata,
   Pool,
@@ -101,15 +98,6 @@ export function getMeteoraDammMigrationMetadata(
     "meteoraDammMigrationMetadata",
     Buffer.from(account.data)
   );
-}
-
-export function getLockEscrow(
-  svm: LiteSVM,
-  program: Program<DynamicAmm>,
-  lockEscrow: PublicKey
-): LockEscrow {
-  const account = svm.getAccount(lockEscrow);
-  return program.coder.accounts.decode("lockEscrow", Buffer.from(account.data));
 }
 
 export function getDammV2Pool(svm: LiteSVM, pool: PublicKey): DammV2Pool {

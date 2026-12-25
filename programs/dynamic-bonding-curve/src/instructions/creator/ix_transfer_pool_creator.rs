@@ -52,7 +52,9 @@ pub fn handle_transfer_pool_creator<'info>(
             let migration_option = MigrationOption::try_from(config.migration_option)
                 .map_err(|_| PoolError::InvalidMigrationOption)?;
             if migration_option == MigrationOption::MeteoraDamm {
-                // Can only transfer pool creator after liquidity token claimed + locked
+                // Can only transfer pool creator after the unlocked liquidity token is claimed.
+                // The locked liquidity token is not longer checked since DAMM v1 has disabled locking LP,
+                // so a share that was not locked before the endpoint was disabled can never be locked
                 let migration_metadata_account = ctx
                     .remaining_accounts
                     .first()
@@ -64,18 +66,6 @@ pub fn handle_transfer_pool_creator<'info>(
                 require!(
                     migration_metadata.virtual_pool == ctx.accounts.virtual_pool.key(),
                     PoolError::InvalidAccount
-                );
-
-                require!(
-                    migration_metadata.partner_locked_liquidity == 0
-                        || migration_metadata.is_partner_liquidity_locked(),
-                    PoolError::NotPermitToDoThisAction
-                );
-
-                require!(
-                    migration_metadata.creator_locked_liquidity == 0
-                        || migration_metadata.is_creator_liquidity_locked(),
-                    PoolError::NotPermitToDoThisAction
                 );
 
                 require!(

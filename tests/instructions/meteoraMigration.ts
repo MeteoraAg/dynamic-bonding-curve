@@ -10,28 +10,34 @@ import {
   SYSVAR_RENT_PUBKEY,
   TransactionInstruction,
 } from "@solana/web3.js";
-import { LiteSVM } from "../utils/litesvmCompat";
 import {
-  createLockEscrowIx,
-  createVaultIfNotExists,
-  DAMM_PROGRAM_ID,
   deriveDammPoolAddress,
+  deriveLockEscrowAddress,
   deriveLpMintAddress,
   deriveMetadataAccount,
   deriveMigrationMetadataAddress,
   derivePoolAuthority,
   deriveProtocolFeeAddress,
   deriveVaultLPAddress,
-  getConfig,
-  getMeteoraDammMigrationMetadata,
+  getVaultPdas,
+} from "../utils/accounts";
+import {
   getOrCreateAssociatedTokenAccount,
   getTokenAccount,
-  getVirtualPool,
-  METAPLEX_PROGRAM_ID,
   sendTransactionMaybeThrow,
+} from "../utils/common";
+import {
+  DAMM_PROGRAM_ID,
+  METAPLEX_PROGRAM_ID,
   VAULT_PROGRAM_ID,
-  VirtualCurveProgram,
-} from "../utils";
+} from "../utils/constants";
+import {
+  getConfig,
+  getMeteoraDammMigrationMetadata,
+  getVirtualPool,
+} from "../utils/fetcher";
+import { LiteSVM } from "../utils/litesvmCompat";
+import { VirtualCurveProgram } from "../utils/types";
 
 export type CreateMeteoraMetadata = {
   payer: Keypair;
@@ -68,7 +74,7 @@ export async function migrateToMeteoraDamm(
   svm: LiteSVM,
   program: VirtualCurveProgram,
   params: MigrateMeteoraParams
-): Promise<any> {
+): Promise<void> {
   const { payer, virtualPool, dammConfig } = params;
   const virtualPoolState = getVirtualPool(svm, program, virtualPool);
   const quoteMintInfo = getTokenAccount(svm, virtualPoolState.quoteVault)!;
@@ -94,13 +100,13 @@ export async function migrateToMeteoraDamm(
     vaultPda: aVault,
     tokenVaultPda: aTokenVault,
     lpMintPda: aVaultLpMint,
-  } = await createVaultIfNotExists(svm, virtualPoolState.baseMint, payer);
+  } = getVaultPdas(virtualPoolState.baseMint);
 
   const {
     vaultPda: bVault,
     tokenVaultPda: bTokenVault,
     lpMintPda: bVaultLpMint,
-  } = await createVaultIfNotExists(svm, quoteMintInfo.mint, payer);
+  } = getVaultPdas(quoteMintInfo.mint);
 
   const [aVaultLp, bVaultLp] = [
     deriveVaultLPAddress(aVault, dammPool),
@@ -156,190 +162,46 @@ export async function migrateToMeteoraDamm(
     })
   );
   sendTransactionMaybeThrow(svm, transaction, [payer]);
-
-  return dammPool;
 }
 
-export type LockLPDammForCreatorParams = {
+export type LockLpDammParams = {
   payer: Keypair;
   virtualPool: PublicKey;
-  dammConfig: PublicKey;
+  dammPool: PublicKey;
+  owner: PublicKey;
 };
 
-export async function lockLpForCreatorDamm(
+export async function lockLpDamm(
   svm: LiteSVM,
   program: VirtualCurveProgram,
-  params: LockLPDammForCreatorParams
-): Promise<PublicKey> {
-  const { payer, virtualPool, dammConfig } = params;
+  params: LockLpDammParams
+): Promise<void> {
+  const { payer, virtualPool, dammPool, owner } = params;
   const virtualPoolState = getVirtualPool(svm, program, virtualPool);
-  const quoteMintInfo = getTokenAccount(svm, virtualPoolState.quoteVault)!;
-  const dammPool = deriveDammPoolAddress(
-    dammConfig,
-    virtualPoolState.baseMint,
-    quoteMintInfo.mint
-  );
+  const { quoteMint } = getConfig(svm, program, virtualPoolState.config);
   const poolAuthority = derivePoolAuthority();
   const migrationMetadata = deriveMigrationMetadataAddress(virtualPool);
-
-  const [
-    { vaultPda: aVault, tokenVaultPda: aTokenVault, lpMintPda: aVaultLpMint },
-    { vaultPda: bVault, tokenVaultPda: bTokenVault, lpMintPda: bVaultLpMint },
-  ] = await Promise.all([
-    createVaultIfNotExists(svm, virtualPoolState.baseMint, payer),
-    createVaultIfNotExists(svm, quoteMintInfo.mint, payer),
-  ]);
-
-  const [aVaultLp, bVaultLp] = [
-    deriveVaultLPAddress(aVault, dammPool),
-    deriveVaultLPAddress(bVault, dammPool),
-  ];
-
-  const lpMint = deriveLpMintAddress(dammPool);
-
-  const lockEscrowKey = PublicKey.findProgramAddressSync(
-    [
-      Buffer.from("lock_escrow"),
-      dammPool.toBuffer(),
-      virtualPoolState.creator.toBuffer(),
-    ],
-    DAMM_PROGRAM_ID
-  )[0];
-
-  const lockEscrowData = svm.getAccount(lockEscrowKey);
-  if (!lockEscrowData) {
-    await createLockEscrowIx(
-      svm,
-      payer,
-      dammPool,
-      lpMint,
-      virtualPoolState.creator,
-      lockEscrowKey
-    );
-  }
-
-  const preInstructions: TransactionInstruction[] = [];
-  const { ata: escrowVault, ix: createEscrowVaultIx } =
-    getOrCreateAssociatedTokenAccount(
-      svm,
-      payer,
-      lpMint,
-      lockEscrowKey,
-      TOKEN_PROGRAM_ID
-    );
-
-  createEscrowVaultIx && preInstructions.push(createEscrowVaultIx);
-
-  const sourceTokens = getAssociatedTokenAddressSync(
-    lpMint,
-    poolAuthority,
-    true
-  );
-  const transaction = await program.methods
-    .migrateMeteoraDammLockLpToken()
-    .accountsPartial({
-      virtualPool,
-      migrationMetadata,
-      poolAuthority,
-      pool: dammPool,
-      lpMint,
-      lockEscrow: lockEscrowKey,
-      owner: virtualPoolState.creator,
-      sourceTokens,
-      escrowVault,
-      ammProgram: DAMM_PROGRAM_ID,
-      aVault,
-      bVault,
-      aVaultLp,
-      bVaultLp,
-      aVaultLpMint,
-      bVaultLpMint,
-      tokenProgram: TOKEN_PROGRAM_ID,
-    })
-    .preInstructions(preInstructions)
-    .transaction();
-
-  sendTransactionMaybeThrow(svm, transaction, [payer]);
-
-  return lockEscrowKey;
-}
-
-export type LockLPDammForPartnerParams = LockLPDammForCreatorParams;
-
-export async function lockLpForPartnerDamm(
-  svm: LiteSVM,
-  program: VirtualCurveProgram,
-  params: LockLPDammForPartnerParams
-): Promise<PublicKey> {
-  const { payer, virtualPool, dammConfig } = params;
-  const virtualPoolState = getVirtualPool(svm, program, virtualPool);
-  const quoteMintInfo = getTokenAccount(svm, virtualPoolState.quoteVault)!;
-  const dammPool = deriveDammPoolAddress(
-    dammConfig,
-    virtualPoolState.baseMint,
-    quoteMintInfo.mint
-  );
-  const poolAuthority = derivePoolAuthority();
-  const migrationMetadata = deriveMigrationMetadataAddress(virtualPool);
-  const meteoraMigrationDammMetadataState = getMeteoraDammMigrationMetadata(
+  const { lpMint } = getMeteoraDammMigrationMetadata(
     svm,
     program,
     migrationMetadata
   );
 
-  const [
-    { vaultPda: aVault, tokenVaultPda: aTokenVault, lpMintPda: aVaultLpMint },
-    { vaultPda: bVault, tokenVaultPda: bTokenVault, lpMintPda: bVaultLpMint },
-  ] = await Promise.all([
-    createVaultIfNotExists(svm, virtualPoolState.baseMint, payer),
-    createVaultIfNotExists(svm, quoteMintInfo.mint, payer),
-  ]);
+  const { vaultPda: aVault, lpMintPda: aVaultLpMint } = getVaultPdas(
+    virtualPoolState.baseMint
+  );
+  const { vaultPda: bVault, lpMintPda: bVaultLpMint } = getVaultPdas(quoteMint);
+  const aVaultLp = deriveVaultLPAddress(aVault, dammPool);
+  const bVaultLp = deriveVaultLPAddress(bVault, dammPool);
 
-  const [aVaultLp, bVaultLp] = [
-    deriveVaultLPAddress(aVault, dammPool),
-    deriveVaultLPAddress(bVault, dammPool),
-  ];
-
-  const lpMint = deriveLpMintAddress(dammPool);
-
-  const lockEscrowKey = PublicKey.findProgramAddressSync(
-    [
-      Buffer.from("lock_escrow"),
-      dammPool.toBuffer(),
-      meteoraMigrationDammMetadataState.partner.toBuffer(),
-    ],
-    DAMM_PROGRAM_ID
-  )[0];
-
-  const lockEscrowData = svm.getAccount(lockEscrowKey);
-  if (!lockEscrowData) {
-    await createLockEscrowIx(
-      svm,
-      payer,
-      dammPool,
-      lpMint,
-      meteoraMigrationDammMetadataState.partner,
-      lockEscrowKey
-    );
-  }
-
-  const preInstructions: TransactionInstruction[] = [];
-  const { ata: escrowVault, ix: createEscrowVaultIx } =
-    getOrCreateAssociatedTokenAccount(
-      svm,
-      payer,
-      lpMint,
-      lockEscrowKey,
-      TOKEN_PROGRAM_ID
-    );
-
-  createEscrowVaultIx && preInstructions.push(createEscrowVaultIx);
-
+  const lockEscrow = deriveLockEscrowAddress(dammPool, owner);
+  const escrowVault = getAssociatedTokenAddressSync(lpMint, lockEscrow, true);
   const sourceTokens = getAssociatedTokenAddressSync(
     lpMint,
     poolAuthority,
     true
   );
+
   const transaction = await program.methods
     .migrateMeteoraDammLockLpToken()
     .accountsPartial({
@@ -348,8 +210,8 @@ export async function lockLpForPartnerDamm(
       poolAuthority,
       pool: dammPool,
       lpMint,
-      lockEscrow: lockEscrowKey,
-      owner: meteoraMigrationDammMetadataState.partner,
+      lockEscrow,
+      owner,
       sourceTokens,
       escrowVault,
       ammProgram: DAMM_PROGRAM_ID,
@@ -361,31 +223,31 @@ export async function lockLpForPartnerDamm(
       bVaultLpMint,
       tokenProgram: TOKEN_PROGRAM_ID,
     })
-    .preInstructions(preInstructions)
     .transaction();
 
   sendTransactionMaybeThrow(svm, transaction, [payer]);
-
-  return lockEscrowKey;
 }
+
+export type ClaimLpDammParams = {
+  payer: Keypair;
+  virtualPool: PublicKey;
+};
 
 export async function partnerClaimLpDamm(
   svm: LiteSVM,
   program: VirtualCurveProgram,
-  params: LockLPDammForPartnerParams
+  params: ClaimLpDammParams
 ) {
-  const { payer, virtualPool, dammConfig } = params;
+  const { payer, virtualPool } = params;
   const virtualPoolState = getVirtualPool(svm, program, virtualPool);
   const configState = getConfig(svm, program, virtualPoolState.config);
-  const dammPool = deriveDammPoolAddress(
-    dammConfig,
-    virtualPoolState.baseMint,
-    configState.quoteMint
-  );
   const poolAuthority = derivePoolAuthority();
   const migrationMetadata = deriveMigrationMetadataAddress(virtualPool);
-
-  const lpMint = deriveLpMintAddress(dammPool);
+  const { lpMint } = getMeteoraDammMigrationMetadata(
+    svm,
+    program,
+    migrationMetadata
+  );
 
   const preInstructions: TransactionInstruction[] = [];
   const { ata: destinationToken, ix: createDestinationTokenIx } =
@@ -426,20 +288,17 @@ export async function partnerClaimLpDamm(
 export async function creatorClaimLpDamm(
   svm: LiteSVM,
   program: VirtualCurveProgram,
-  params: LockLPDammForPartnerParams
+  params: ClaimLpDammParams
 ) {
-  const { payer, virtualPool, dammConfig } = params;
+  const { payer, virtualPool } = params;
   const virtualPoolState = getVirtualPool(svm, program, virtualPool);
-  const configState = getConfig(svm, program, virtualPoolState.config);
-  const dammPool = deriveDammPoolAddress(
-    dammConfig,
-    virtualPoolState.baseMint,
-    configState.quoteMint
-  );
   const poolAuthority = derivePoolAuthority();
   const migrationMetadata = deriveMigrationMetadataAddress(virtualPool);
-
-  const lpMint = deriveLpMintAddress(dammPool);
+  const { lpMint } = getMeteoraDammMigrationMetadata(
+    svm,
+    program,
+    migrationMetadata
+  );
 
   const preInstructions: TransactionInstruction[] = [];
   const { ata: destinationToken, ix: createDestinationTokenIx } =

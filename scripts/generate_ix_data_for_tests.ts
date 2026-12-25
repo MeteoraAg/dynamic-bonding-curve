@@ -795,35 +795,6 @@ async function migrationMeteoraDammCreateMetadata(
   return ix.data;
 }
 
-async function migrateMeteoraDammLockLpToken(
-  program: Program<VirtualCurve>
-): Promise<Buffer> {
-  const ix = await program.methods
-    .migrateMeteoraDammLockLpToken()
-    .accountsPartial({
-      virtualPool: DUMMY_PUBKEY,
-      migrationMetadata: DUMMY_PUBKEY,
-      poolAuthority: DUMMY_PUBKEY,
-      pool: DUMMY_PUBKEY,
-      lpMint: DUMMY_PUBKEY,
-      lockEscrow: DUMMY_PUBKEY,
-      owner: DUMMY_PUBKEY,
-      sourceTokens: DUMMY_PUBKEY,
-      escrowVault: DUMMY_PUBKEY,
-      ammProgram: DUMMY_PUBKEY,
-      aVault: DUMMY_PUBKEY,
-      bVault: DUMMY_PUBKEY,
-      aVaultLp: DUMMY_PUBKEY,
-      bVaultLp: DUMMY_PUBKEY,
-      aVaultLpMint: DUMMY_PUBKEY,
-      bVaultLpMint: DUMMY_PUBKEY,
-      tokenProgram: DUMMY_PUBKEY,
-    })
-    .instruction();
-
-  return ix.data;
-}
-
 async function migrateMeteoraDammClaimLpToken(
   program: Program<VirtualCurve>
 ): Promise<Buffer> {
@@ -839,49 +810,6 @@ async function migrateMeteoraDammClaimLpToken(
       owner: DUMMY_PUBKEY,
       sender: DUMMY_PUBKEY,
       tokenProgram: DUMMY_PUBKEY,
-    })
-    .instruction();
-
-  return ix.data;
-}
-
-async function migrateMeteoraDamm(
-  program: Program<VirtualCurve>
-): Promise<Buffer> {
-  const ix = await program.methods
-    .migrateMeteoraDamm()
-    .accountsPartial({
-      virtualPool: DUMMY_PUBKEY,
-      migrationMetadata: DUMMY_PUBKEY,
-      config: DUMMY_PUBKEY,
-      poolAuthority: DUMMY_PUBKEY,
-      pool: DUMMY_PUBKEY,
-      dammConfig: DUMMY_PUBKEY,
-      lpMint: DUMMY_PUBKEY,
-      tokenAMint: DUMMY_PUBKEY,
-      tokenBMint: DUMMY_PUBKEY,
-      aVault: DUMMY_PUBKEY,
-      bVault: DUMMY_PUBKEY,
-      aTokenVault: DUMMY_PUBKEY,
-      bTokenVault: DUMMY_PUBKEY,
-      aVaultLpMint: DUMMY_PUBKEY,
-      bVaultLpMint: DUMMY_PUBKEY,
-      aVaultLp: DUMMY_PUBKEY,
-      bVaultLp: DUMMY_PUBKEY,
-      baseVault: DUMMY_PUBKEY,
-      quoteVault: DUMMY_PUBKEY,
-      virtualPoolLp: DUMMY_PUBKEY,
-      protocolTokenAFee: DUMMY_PUBKEY,
-      protocolTokenBFee: DUMMY_PUBKEY,
-      payer: DUMMY_PUBKEY,
-      rent: DUMMY_PUBKEY,
-      mintMetadata: DUMMY_PUBKEY,
-      metadataProgram: DUMMY_PUBKEY,
-      ammProgram: DUMMY_PUBKEY,
-      vaultProgram: DUMMY_PUBKEY,
-      tokenProgram: DUMMY_PUBKEY,
-      associatedTokenProgram: DUMMY_PUBKEY,
-      systemProgram: DUMMY_PUBKEY,
     })
     .instruction();
 
@@ -977,8 +905,6 @@ async function main() {
     createLocker,
     withdrawLeftover,
     migrationMeteoraDammCreateMetadata,
-    migrateMeteoraDamm,
-    migrateMeteoraDammLockLpToken,
     migrateMeteoraDammClaimLpToken,
     migrationDammV2CreateMetadata,
     migrationDammV2,

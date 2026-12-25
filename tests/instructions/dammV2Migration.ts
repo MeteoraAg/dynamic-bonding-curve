@@ -6,11 +6,13 @@ import {
   PublicKey,
   SystemProgram,
 } from "@solana/web3.js";
+import { sendV1Transaction } from "../utils/common";
 import { LiteSVM } from "../utils/litesvmCompat";
 import {
   DAMM_V2_PROGRAM_ID,
   deriveDammV2PoolAddress,
   deriveMigrationDammV2MetadataAddress,
+  deriveOperatorAddress,
   derivePoolAuthority,
   getConfig,
   getVirtualPool,
@@ -51,15 +53,15 @@ export type MigrateMeteoraDammV2Params = {
   dammConfig: PublicKey;
 };
 
-export async function migrateToDammV2(
+function getMigrateDammV2Accounts(
   svm: LiteSVM,
   program: VirtualCurveProgram,
-  params: MigrateMeteoraDammV2Params
-): Promise<{
-  dammPool: PublicKey;
-  firstPosition: PublicKey;
-  secondPosition: PublicKey;
-}> {
+  params: {
+    payer: PublicKey;
+    virtualPool: PublicKey;
+    dammConfig: PublicKey;
+  }
+) {
   const { payer, virtualPool, dammConfig } = params;
   const virtualPoolState = getVirtualPool(svm, program, virtualPool);
 
@@ -108,9 +110,8 @@ export async function migrateToDammV2(
     },
   ];
 
-  const transaction = await program.methods
-    .migrationDammV2()
-    .accountsStrict({
+  return {
+    accounts: {
       virtualPool,
       migrationMetadata,
       config: virtualPoolState.config,
@@ -130,13 +131,38 @@ export async function migrateToDammV2(
       tokenBVault,
       baseVault: virtualPoolState.baseVault,
       quoteVault: virtualPoolState.quoteVault,
-      payer: payer.publicKey,
+      payer,
       tokenBaseProgram,
       tokenQuoteProgram,
       token2022Program: TOKEN_2022_PROGRAM_ID,
       systemProgram: SystemProgram.programId,
       dammEventAuthority: deriveDammV2EventAuthority(),
-    })
+    },
+    remainingAccounts,
+    positionNftSigners: [firstPositionNftKP, secondPositionNftKP],
+  };
+}
+
+export async function migrateToDammV2(
+  svm: LiteSVM,
+  program: VirtualCurveProgram,
+  params: MigrateMeteoraDammV2Params
+): Promise<{
+  dammPool: PublicKey;
+  firstPosition: PublicKey;
+  secondPosition: PublicKey;
+}> {
+  const { payer, virtualPool, dammConfig } = params;
+  const { accounts, remainingAccounts, positionNftSigners } =
+    getMigrateDammV2Accounts(svm, program, {
+      payer: payer.publicKey,
+      virtualPool,
+      dammConfig,
+    });
+
+  const transaction = await program.methods
+    .migrationDammV2()
+    .accountsStrict(accounts)
     .remainingAccounts(remainingAccounts)
     .transaction();
   transaction.add(
@@ -147,15 +173,56 @@ export async function migrateToDammV2(
   sendTransactionMaybeThrow(
     svm,
     transaction,
-    [payer, firstPositionNftKP, secondPositionNftKP]
+    [payer, ...positionNftSigners]
     // true
   );
 
   return {
-    dammPool,
-    firstPosition,
-    secondPosition,
+    dammPool: accounts.pool,
+    firstPosition: accounts.firstPosition,
+    secondPosition: accounts.secondPosition,
   };
+}
+
+export type MigrateMeteoraDammToDammV2Params = {
+  operator: Keypair;
+  payer: Keypair;
+  virtualPool: PublicKey;
+  dammConfig: PublicKey;
+};
+
+// With a payer separate from the operator, the transaction is larger than the 1232 bytes that
+// a legacy transaction allows, so it is sent as a v1 transaction
+export async function migrateMeteoraDammToDammV2(
+  svm: LiteSVM,
+  program: VirtualCurveProgram,
+  params: MigrateMeteoraDammToDammV2Params
+) {
+  const { operator, payer, virtualPool, dammConfig } = params;
+  const { accounts, remainingAccounts, positionNftSigners } =
+    getMigrateDammV2Accounts(svm, program, {
+      payer: payer.publicKey,
+      virtualPool,
+      dammConfig,
+    });
+
+  const transaction = await program.methods
+    .migrateMeteoraDammToDammV2()
+    .accountsPartial({
+      operator: deriveOperatorAddress(operator.publicKey),
+      signer: operator.publicKey,
+      migrateDammV2: accounts,
+    })
+    .remainingAccounts(remainingAccounts)
+    .transaction();
+  // sendV1Transaction sets the compute unit limit, and the first signer pays the fee
+  await sendV1Transaction(svm, transaction, [
+    payer,
+    operator,
+    ...positionNftSigners,
+  ]);
+
+  return accounts;
 }
 
 export function deriveDammV2EventAuthority() {

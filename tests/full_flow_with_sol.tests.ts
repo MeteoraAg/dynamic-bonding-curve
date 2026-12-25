@@ -1,8 +1,13 @@
 import { NATIVE_MINT } from "@solana/spl-token";
 import { Keypair, LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
 import { BN } from "bn.js";
-import { assert, expect } from "chai";
-import { LiteSVM } from "./utils/litesvmCompat";
+import { expect } from "chai";
+import {
+  createOperatorAccount,
+  OperatorPermission,
+} from "./instructions/adminInstructions";
+import { migrateMeteoraDammToDammV2 } from "./instructions/dammV2Migration";
+import { createMeteoraMetadata } from "./instructions/meteoraMigration";
 import {
   BaseFee,
   ClaimTradeFeeParams,
@@ -10,35 +15,35 @@ import {
   ConfigParameters,
   createConfig,
   CreateConfigParams,
-  createOperatorAccount,
-  createPoolWithSplToken,
-  OperatorPermission,
   partnerWithdrawSurplus,
+} from "./instructions/partnerInstructions";
+import {
+  createPoolWithSplToken,
   swap,
   SwapMode,
   SwapParams,
-} from "./instructions";
+} from "./instructions/userInstructions";
+import { derivePoolAuthority } from "./utils/accounts";
 import {
-  createMeteoraMetadata,
-  lockLpForCreatorDamm,
-  lockLpForPartnerDamm,
-  MigrateMeteoraParams,
-  migrateToMeteoraDamm,
-} from "./instructions/meteoraMigration";
-import {
-  createDammConfig,
+  createDammV2Config,
+  createDammV2Operator,
   createVirtualCurveProgram,
-  derivePoolAuthority,
-  FLASH_RENT_FUND,
-  generateAndFund,
+  DammV2OperatorPermission,
+  encodePermissions,
+  expectThrowsAsync,
+  getDbcProgramErrorCodeHexString,
   getMint,
+} from "./utils/common";
+import {
+  FLASH_RENT_FUND,
   MAX_SQRT_PRICE,
   MIN_SQRT_PRICE,
-  startSvm,
   U64_MAX,
-  setDeprecatedMeteoraDammConfig,
-} from "./utils";
+} from "./utils/constants";
+import { setDeprecatedMeteoraDammConfig } from "./utils/deprecatedMeteoraDamm";
 import { getVirtualPool } from "./utils/fetcher";
+import { LiteSVM } from "./utils/litesvmCompat";
+import { generateAndFund, startSvm } from "./utils/svm";
 import { Pool, VirtualCurveProgram } from "./utils/types";
 
 describe("Full flow with spl-token", () => {
@@ -52,7 +57,6 @@ describe("Full flow with spl-token", () => {
   let config: PublicKey;
   let virtualPool: PublicKey;
   let virtualPoolState: Pool;
-  let dammConfig: PublicKey;
 
   before(async () => {
     svm = startSvm();
@@ -64,11 +68,14 @@ describe("Full flow with spl-token", () => {
     program = createVirtualCurveProgram();
   });
 
-  it("Admin create operator with claim protocol fee permission", async () => {
+  it("Admin create operator with claim protocol fee and migration permissions", async () => {
     await createOperatorAccount(svm, program, {
       admin,
       whitelistedAddress: operator.publicKey,
-      permissions: [OperatorPermission.ClaimProtocolFee],
+      permissions: [
+        OperatorPermission.ClaimProtocolFee,
+        OperatorPermission.MigrateMeteoraDammToDammV2,
+      ],
     });
   });
 
@@ -210,14 +217,19 @@ describe("Full flow with spl-token", () => {
     });
   });
 
-  it("Migrate to Meteora Damm Pool", async () => {
+  it("Operator migrates to Damm v2 Pool", async () => {
     const poolAuthority = derivePoolAuthority();
-    dammConfig = await createDammConfig(svm, admin, poolAuthority);
-    const migrationParams: MigrateMeteoraParams = {
-      payer: admin,
-      virtualPool,
-      dammConfig,
-    };
+    await createDammV2Operator(svm, {
+      whitelistAddress: admin.publicKey,
+      admin,
+      permission: encodePermissions([DammV2OperatorPermission.CreateConfigKey]),
+    });
+    const dammConfig = await createDammV2Config(
+      svm,
+      admin,
+      poolAuthority,
+      1 // Timestamp
+    );
 
     const beforePoolAuthorityLamport = svm.getBalance(poolAuthority);
 
@@ -225,31 +237,21 @@ describe("Full flow with spl-token", () => {
       FLASH_RENT_FUND.toString()
     );
 
-    await migrateToMeteoraDamm(svm, program, migrationParams);
+    await migrateMeteoraDammToDammV2(svm, program, {
+      operator,
+      payer: admin,
+      virtualPool,
+      dammConfig,
+    });
 
     const afterPoolAuthorityLamport = svm.getBalance(poolAuthority);
 
     expect(afterPoolAuthorityLamport.toString()).eq(FLASH_RENT_FUND.toString());
+    expect(getVirtualPool(svm, program, virtualPool).isMigrated).eq(1);
 
     // validate mint authority
     const baseMintData = getMint(svm, virtualPoolState.baseMint);
     expect(baseMintData.mintAuthorityOption).eq(0);
-  });
-
-  it("Partner lock LP", async () => {
-    await lockLpForPartnerDamm(svm, program, {
-      payer: partner,
-      dammConfig,
-      virtualPool,
-    });
-  });
-
-  it("Creator lock LP", async () => {
-    await lockLpForCreatorDamm(svm, program, {
-      payer: poolCreator,
-      dammConfig,
-      virtualPool,
-    });
   });
 
   it("Partner withdraw surplus", async () => {
@@ -260,16 +262,15 @@ describe("Full flow with spl-token", () => {
     });
   });
 
-  it("Parner can not withdraw again", async () => {
-    try {
-      await partnerWithdrawSurplus(svm, program, {
-        feeClaimer: partner,
-        virtualPool,
-      });
-      assert.ok(false);
-    } catch (e) {
-      //
-    }
+  it("Partner can not withdraw again", async () => {
+    await expectThrowsAsync(
+      () =>
+        partnerWithdrawSurplus(svm, program, {
+          feeClaimer: partner,
+          virtualPool,
+        }),
+      getDbcProgramErrorCodeHexString("SurplusHasBeenWithdraw")
+    );
   });
 
   it("Partner claim trading fee", async () => {
