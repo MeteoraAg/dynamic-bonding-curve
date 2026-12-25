@@ -220,6 +220,7 @@ describe("Operator migrates a meteora damm pool to damm v2", () => {
       () =>
         migrateMeteoraDammToDammV2(svm, program, {
           operator: otherOperator,
+          payer: admin,
           virtualPool,
           dammConfig,
         }),
@@ -234,6 +235,7 @@ describe("Operator migrates a meteora damm pool to damm v2", () => {
       () =>
         migrateMeteoraDammToDammV2(svm, program, {
           operator,
+          payer: admin,
           virtualPool: dammV2TargetPool,
           dammConfig,
         }),
@@ -248,6 +250,7 @@ describe("Operator migrates a meteora damm pool to damm v2", () => {
 
     const migration = await migrateMeteoraDammToDammV2(svm, program, {
       operator,
+      payer: admin,
       virtualPool,
       dammConfig,
     });
@@ -311,6 +314,7 @@ describe("Operator migrates a meteora damm pool to damm v2", () => {
       () =>
         migrateMeteoraDammToDammV2(svm, program, {
           operator,
+          payer: admin,
           virtualPool,
           dammConfig,
         }),

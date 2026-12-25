@@ -9,6 +9,21 @@ import {
   TOKEN_2022_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
 } from "@solana/spl-token";
+import {
+  type AccountMeta,
+  AccountRole,
+  type AccountSignerMeta,
+  address,
+  appendTransactionMessageInstructions,
+  type Blockhash,
+  createKeyPairSignerFromBytes,
+  createTransactionMessage,
+  pipe,
+  setTransactionMessageConfig,
+  setTransactionMessageFeePayerSigner,
+  setTransactionMessageLifetimeUsingBlockhash,
+  signTransactionMessageWithSigners,
+} from "@solana/kit";
 import { FailedTransactionMetadata, TransactionMetadata } from "litesvm";
 import { LiteSVM } from "./litesvmCompat";
 import VirtualCurveIDL from "../../target/idl/dynamic_bonding_curve.json";
@@ -135,6 +150,74 @@ export function sendTransactionMaybeThrow(
   if (logs) {
     console.log((transactionMeta as TransactionMetadata).logs());
   }
+}
+
+export async function sendV1Transaction(
+  svm: LiteSVM,
+  tx: Transaction,
+  signers: Keypair[]
+): Promise<TransactionMetadata> {
+  const kitSigners = await Promise.all(
+    signers.map((keypair) => createKeyPairSignerFromBytes(keypair.secretKey))
+  );
+  const signerByAddress = new Map(
+    kitSigners.map((signer) => [signer.address as string, signer])
+  );
+
+  const instructions = tx.instructions.map((ix) => ({
+    programAddress: address(ix.programId.toBase58()),
+    accounts: ix.keys.map((key): AccountMeta | AccountSignerMeta => {
+      const accountAddress = address(key.pubkey.toBase58());
+      const signer = key.isSigner
+        ? signerByAddress.get(accountAddress)
+        : undefined;
+      if (signer) {
+        return {
+          address: accountAddress,
+          role: key.isWritable
+            ? AccountRole.WRITABLE_SIGNER
+            : AccountRole.READONLY_SIGNER,
+          signer,
+        };
+      }
+      return {
+        address: accountAddress,
+        role: key.isWritable ? AccountRole.WRITABLE : AccountRole.READONLY,
+      };
+    }),
+    data: new Uint8Array(ix.data),
+  }));
+
+  const message = pipe(
+    createTransactionMessage({ version: 1 }),
+    (message) => setTransactionMessageFeePayerSigner(kitSigners[0], message),
+    (message) =>
+      setTransactionMessageLifetimeUsingBlockhash(
+        {
+          blockhash: svm.latestBlockhash() as Blockhash,
+          lastValidBlockHeight: BigInt(0),
+        },
+        message
+      ),
+    (message) => appendTransactionMessageInstructions(instructions, message),
+    (message) =>
+      setTransactionMessageConfig(
+        {
+          computeUnitLimit: 1_400_000,
+          loadedAccountsDataSizeLimit: 64 * 1024 * 1024,
+        },
+        message
+      )
+  );
+  const signed = await signTransactionMessageWithSigners(message);
+
+  const re = svm.sendKitTransaction(signed);
+  svm.expireBlockhash();
+
+  if (re instanceof FailedTransactionMetadata) {
+    throw Error(re.meta().logs().toString());
+  }
+  return re;
 }
 
 export async function expectThrowsAsync(

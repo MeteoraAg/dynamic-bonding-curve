@@ -113,17 +113,6 @@ bun run build-local-test
 
 ### Config key for migration
 
-#### Meteora damm (v1):
-
-Deprecated: `migrate_meteora_damm` always fails, so these config keys are no longer used. A pool whose config targets DAMM v1 is migrated to DAMM v2 with `migrate_meteora_damm_to_damm_v2`, using the DAMM v2 config key of the same `migration_fee_option`.
-
-- migration_fee_option == 0: 8f848CEy8eY6PhJ3VcemtBDzPPSD4Vq7aJczLZ3o8MmX
-- migration_fee_option == 1: HBxB8Lf14Yj8pqeJ8C4qDb5ryHL7xwpuykz31BLNYr7S
-- migration_fee_option == 2: 7v5vBdUQHTNeqk1HnduiXcgbvCyVEZ612HLmYkQoAkik
-- migration_fee_option == 3: EkvP7d5yKxovj884d2DwmBQbrHUWRLGK6bympzrkXGja
-- migration_fee_option == 4: 9EZYAJrcqNWNQzP2trzZesP7XKMHA1jEomHzbRsdX8R2
-- migration_fee_option == 5: 8cdKo87jZU2R12KY1BUjjRPwyjgdNjLGqSGQyrDshhud
-
 #### Damm v2:
 
 - migration_fee_option == 0: 7F6dnUcRuyM2TwR8myT1dYypFXpPSxqwKNSFNkxyNESd

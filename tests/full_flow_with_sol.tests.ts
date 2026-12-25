@@ -239,6 +239,7 @@ describe("Full flow with spl-token", () => {
 
     await migrateMeteoraDammToDammV2(svm, program, {
       operator,
+      payer: admin,
       virtualPool,
       dammConfig,
     });

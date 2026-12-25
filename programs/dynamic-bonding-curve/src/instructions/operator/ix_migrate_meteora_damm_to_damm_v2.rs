@@ -17,6 +17,8 @@ pub struct MigrateMeteoraDammToDammV2Ctx<'info> {
 }
 
 /// Migrates a pool whose config targets DAMM v1 to DAMM v2, because DAMM v1 no longer allows pool creation
+///
+/// The first remaining account is the DAMM v2 config key for the `migration_fee_option` of the pool's config
 pub fn handle_migrate_meteora_damm_to_damm_v2<'info>(
     ctx: Context<'info, MigrateMeteoraDammToDammV2Ctx<'info>>,
 ) -> Result<()> {

@@ -6,6 +6,7 @@ import {
   PublicKey,
   SystemProgram,
 } from "@solana/web3.js";
+import { sendV1Transaction } from "../utils/common";
 import { LiteSVM } from "../utils/litesvmCompat";
 import {
   DAMM_V2_PROGRAM_ID,
@@ -185,20 +186,22 @@ export async function migrateToDammV2(
 
 export type MigrateMeteoraDammToDammV2Params = {
   operator: Keypair;
+  payer: Keypair;
   virtualPool: PublicKey;
   dammConfig: PublicKey;
 };
 
-// The operator also pays, because a separate payer makes the transaction larger than the size limit
+// With a payer separate from the operator, the transaction is larger than the 1232 bytes that
+// a legacy transaction allows, so it is sent as a v1 transaction
 export async function migrateMeteoraDammToDammV2(
   svm: LiteSVM,
   program: VirtualCurveProgram,
   params: MigrateMeteoraDammToDammV2Params
 ) {
-  const { operator, virtualPool, dammConfig } = params;
+  const { operator, payer, virtualPool, dammConfig } = params;
   const { accounts, remainingAccounts, positionNftSigners } =
     getMigrateDammV2Accounts(svm, program, {
-      payer: operator.publicKey,
+      payer: payer.publicKey,
       virtualPool,
       dammConfig,
     });
@@ -212,12 +215,9 @@ export async function migrateMeteoraDammToDammV2(
     })
     .remainingAccounts(remainingAccounts)
     .transaction();
-  transaction.add(
-    ComputeBudgetProgram.setComputeUnitLimit({
-      units: 600_000,
-    })
-  );
-  sendTransactionMaybeThrow(svm, transaction, [
+  // sendV1Transaction sets the compute unit limit, and the first signer pays the fee
+  await sendV1Transaction(svm, transaction, [
+    payer,
     operator,
     ...positionNftSigners,
   ]);
