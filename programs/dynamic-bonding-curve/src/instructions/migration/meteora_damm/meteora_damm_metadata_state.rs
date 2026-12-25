@@ -93,14 +93,6 @@ impl MeteoraDammMigrationMetadata {
         self.partner_claim_status = 1;
     }
 
-    pub fn is_creator_liquidity_locked(&self) -> bool {
-        self.creator_locked_status == 1
-    }
-
-    pub fn is_partner_liquidity_locked(&self) -> bool {
-        self.partner_locked_status == 1
-    }
-
     pub fn is_creator_claim_liquidity(&self) -> bool {
         self.creator_claim_status == 1
     }

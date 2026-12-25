@@ -11,7 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Added endpoint `create_config2_with_transfer_hook` to support creating a base mint with a transfer hook and a transfer fee. The endpoint takes an optional `TransferFeeParameters` argument.
 - Added operator endpoint `revoke_transfer_hook` to revoke a transfer hook program id and the transfer hook authority on a base mint. This keeps the pair tradeable when the transfer hook program blocks transfers, for example because it was closed. Swaps must still go through `swap2_with_transfer_hook` with no transfer hook accounts.
-- Added operator endpoint `migrate_meteora_damm_to_damm_v2` to migrate a pool whose config has `MigrationOption::MeteoraDamm` to DAMM v2. DAMM v1 no longer allows pool creation, so `migrate_meteora_damm` cannot migrate such a pool. Note that the config of a pool migrated by `migrate_meteora_damm_to_damm_v2` keeps `MigrationOption::MeteoraDamm`. Indexers must read the DAMM v2 pool address from `EvtMigrateMeteoraDammToDammV2`. Endpoint `transfer_pool_creator` still requires the `MeteoraDammMigrationMetadata` account as the first remaining account for such a pool.
+- Added operator endpoint `migrate_meteora_damm_to_damm_v2` to migrate a pool whose config has `MigrationOption::MeteoraDamm` to DAMM v2. DAMM v1 no longer allows pool creation, so `migrate_meteora_damm` cannot migrate such a pool. Note that the config of a pool migrated by `migrate_meteora_damm_to_damm_v2` keeps `MigrationOption::MeteoraDamm`. Indexers must read the DAMM v2 pool address from `EvtMigrateMeteoraDammToDammV2`.
+- Note that `migrate_meteora_damm_to_damm_v2` does not use the `MeteoraDammMigrationMetadata` account, so `migration_meteora_damm_create_metadata` is no longer a required step before the migration. The account is still required by:
+  - `transfer_pool_creator`, as the first remaining account, for a migrated pool whose config has `MigrationOption::MeteoraDamm`. The account can be created before or after the migration.
+  - `migrate_meteora_damm_claim_lp_token`. It only applies to a pool that migrated to DAMM v1, which already has the account.
 
 ### Changed
 
@@ -22,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Enabled Anchor's `legacy_idl` option so the legacy on-chain IDL can be kept up to date.
 - Endpoint `close_operator_account` now accepts the whitelisted address of the operator account as `signer`, in addition to the admin.
 - Clients should pass the access-registry `TokenBadge` (PDA `["token_badge", token_mint]` under `regUFehW9oycnaV2auYyfqyYjKG1W1uLNT7rtUeemQr`) to `create_config`, `create_config_with_transfer_hook`, `create_config2`, `create_config2_with_transfer_hook`, `initialize_virtual_pool_with_spl_token`, `initialize_virtual_pool_with_token2022` and `initialize_virtual_pool_with_token2022_transfer_hook`. The legacy DBC token badge is still accepted during the transition and will stop working once support for it is removed.
+- Endpoint `transfer_pool_creator` now accepts a pool that migrated to DAMM v1 and whose locked LP was never locked. DAMM v1 no longer allows locking LP, so that LP can never be locked.
 
 ### Deprecated
 
@@ -29,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Deprecated the `EvtCreateConfigV2WithTransferHook` event in favour of `EvtCreateConfig3WithTransferHook`.
 - `create_token_badge` is deprecated in favour of creating the badge in the access-registry program.
 - Deprecated `migrate_meteora_damm` and `migrate_meteora_damm_lock_lp_token` endpoints. DAMM v1 no longer allows pool creation or locking LP. A pool whose config has `MigrationOption::MeteoraDamm` is migrated with `migrate_meteora_damm_to_damm_v2`.
+- Note that locked LP of a pool that migrated to DAMM v1 and was not locked with `migrate_meteora_damm_lock_lp_token` stays in the pool authority's LP token account. It can no longer be locked, so the fees it earns cannot be claimed.
 
 ### Removed
 

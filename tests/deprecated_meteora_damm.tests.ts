@@ -444,13 +444,11 @@ describe("Existing meteora damm pool lifecycle", () => {
       );
     });
 
-    const incompleteLpStates = [
-      { missing: "partner LP is not locked", flag: "partnerLockedStatus" },
-      { missing: "creator LP is not locked", flag: "creatorLockedStatus" },
+    const unclaimedLpStates = [
       { missing: "partner LP is not claimed", flag: "partnerClaimStatus" },
       { missing: "creator LP is not claimed", flag: "creatorClaimStatus" },
     ];
-    for (const { missing, flag } of incompleteLpStates) {
+    for (const { missing, flag } of unclaimedLpStates) {
       it(`Rejects transfer pool creator when only the ${missing}`, async () => {
         await setMigratedMeteoraDammPool(svm, program, admin, virtualPool, {
           ...lpAmounts,
@@ -465,13 +463,14 @@ describe("Existing meteora damm pool lifecycle", () => {
       });
     }
 
+    // No LP is locked, as in a pool whose locked shares were not locked before DAMM v1 stopped allowing it
     it("Partner and creator claim LP", async () => {
       const lpMint = await setMigratedMeteoraDammPool(
         svm,
         program,
         admin,
         virtualPool,
-        { ...lpAmounts, ...lpLocked }
+        lpAmounts
       );
 
       await partnerClaimLpDamm(svm, program, { payer: partner, virtualPool });
@@ -488,7 +487,7 @@ describe("Existing meteora damm pool lifecycle", () => {
       );
     });
 
-    it("Transfers pool creator after LP is locked and claimed", async () => {
+    it("Transfers pool creator after LP is claimed, while the locked LP was never locked", async () => {
       await transferToNewCreator();
 
       expect(getVirtualPool(svm, program, virtualPool).creator.toString()).eq(
